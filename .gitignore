@@ -1,0 +1,20 @@
+# Toolchains & SDK checkouts
+/vendor/
+/fm1/tools/jieli-toolchain/
+
+# Build & test outputs
+/fm1/build/
+/fm1/aerofmone_src/
+/build/
+/test_wav
+*.o
+*.elf
+*.dis
+*.fwsc
+*.wav
+*.ppm
+
+# Python & OS metadata
+__pycache__/
+*.py[cod]
+.DS_Store
