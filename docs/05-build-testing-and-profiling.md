@@ -1,0 +1,138 @@
+# 05 — Build Pipeline, Simulator, Testing & Profiling
+
+[← Isometric 3D UI & Hardware Ergonomics](04-ui-and-interaction-design.md) · [Back to Index](README.md) · [Next: Design Decisions, Bugs Solved & Lessons Learned →](06-design-decisions-and-lessons.md)
+
+---
+
+## 1. Cross-Compilation & `.fwsc` Firmware Packaging Pipeline
+
+Aerofmone builds reproducibly on both **Linux (`x86_64`)** and **macOS (`arm64` / `x86_64` via Docker)** through `./build_fm1.sh` $\to$ `fm1/tools/build.py`:
+
+```mermaid
+flowchart LR
+    subgraph COMP["1. Parallel pi32v2 Compilation"]
+        ASM["crt0.S + fm1_vec.S + fm1_isr.S"]
+        APP["aerofmone.c (Unity TU, -Os -mcpu=r3 -mfprev1)"]
+        DSP["aero_dsp_solver.c + aerofmone_dsp.c (-Os -mcpu=r3 -mfprev1)"]
+        LDR["loader.c + crt0_ldr.S (100% RAM @ 0x01C0A800)"]
+    end
+
+    subgraph LINK["2. Link & Static Safety Gate (build.py)"]
+        ELF["aerofmone.elf + r3/libm.a + libcompiler-rt.a"]
+        CHK["check() + mmio_check()\n• _start == 0x02000120\n• .ram_text == 0 calls\n• 0 ROM refs (0xFFC0..)\n• hal/-only MMIO\n• Size/SRAM budgets"]
+    end
+
+    subgraph PKG["3. LZ4 Bootloader & .fwsc Container"]
+        BIN["aerofmone.bin (146,368 B)"]
+        OTA["ota.bin (4 KiB LZ4 blocks + CRC16 JLFS headers)"]
+        FWSC["aerofmone.fwsc (612,239 B, identity FM-1_960)"]
+    end
+
+    ASM --> ELF
+    APP --> ELF
+    DSP --> ELF
+    ELF --> CHK --> BIN
+    LDR --> OTA
+    BIN --> FWSC
+    OTA --> FWSC
+```
+
+### Static Build-Time Hardware Safety Gates (`fm1/tools/build.py:229-305`)
+
+Before `build.py` emits a `.fwsc` package, it disassembles `aerofmone.elf` (`build/aerofmone.dis`) and scans every source file and instruction against five fatal `AC791N` hardware hazards:
+
+1. **SPL Entry Stub Verification:** Confirms `_start` is linked at `0x02000120` and starts with machine word `04 81 80 00` (`goto +4; rts`), which the factory Second-Stage Program Loader (SPL) requires before jumping into XIP Flash.
+2. **`.ram_text` Zero-Call Invariant:** Disassembles `.ram_text` (`916` instructions) and fails the build if *any* `call` mnemonic appears, guaranteeing SPI NOR Flash erase/program routines never branch into suspended XIP memory.
+3. **Mask-ROM Constant Hazard Scanner (`0xFFC00000..0xFFCFFFFF`):** Scans every instruction in `aerofmone.dis` for immediate constants or targets landing in the chip's internal ROM window (even arithmetic constants like `-32767 << 7 = 0xFFC00080` can confuse debugger/fault tooling or unintended pointer loads).
+4. **Strict `hal/` MMIO & Inline-Assembly Firewall (`mmio_check()`):** Strips comments from every file in `fm1/firmware/src/` and `fm1/firmware/loader/` and verifies zero raw SFR hex addresses (`0x10000..0x13FFF`, `0x40000..`, `0x50000..`, `0x1EE0000..`), zero `volatile` pointer casts, zero HAL register macros, and zero inline assembly (except the zero-instruction compiler barrier `__asm__ volatile("" ::: "memory")`).
+5. **SDK & Flash Budget Verification:** SHA-256-verifies reference SDK blobs (`uboot.boot`, `cfg_tool.bin`, `eq_cfg_hw.bin` from `AC79NN_SDK_V1.2.1`) and enforces app slot (`581,564 B` on FM-1; `619,520 B` on SMK-37) and SRAM (`98,304 B` `.data+.bss`; `344,064 B` `.pool`) limits.
+
+### Multi-Board & CI Release Builds (`.github/workflows/release.yml`)
+
+```sh
+# Standard FM-1 build (-> fm1/build/aerofmone.fwsc, identity FM-1_960)
+./build_fm1.sh
+
+# SMK-37 Pro, Elite, and MKE-P37 builds
+BOARD=smk37 ./build_fm1.sh
+BOARD=smk37 MODEL=elite ./build_fm1.sh
+BOARD=smk37 MODEL=mke ./build_fm1.sh
+
+# Versioned release build (-> fm1/build/aerofmone-1.0.fwsc, identity FM-1_960 / FM-1_99Y)
+./build_fm1.sh --release 1.0
+
+# Flash over USB MIDI SysEx (auto-detects "Aerofmone", "Aerofmone OTA", or stock FM-1)
+python3 fm1/tools/fm1_install.py fm1/build/aerofmone.fwsc
+```
+
+On every `v*` Git tag push, `.github/workflows/release.yml` fetches the JieLi toolchain and SDK inside Ubuntu CI, builds all four board variants (`FM-1`, `SMK-37 Pro`, `SMK-37 Elite`, `MKE-P37`), runs the full `run_tests.sh` suite, generates GitHub build provenance attestations, and publishes the `.fwsc` artifacts to GitHub Releases.
+
+---
+
+## 2. Bit-Accurate Desktop Host Simulator (`fm1/tests/host.c`)
+
+One of the highest-leverage engineering tools in the repository is the **native desktop hardware simulator** (`sh fm1/tests/run_host.sh [script.txt]`).
+
+When compiled with `-DDINGHY_HOST`, `platform.c` swaps out `fm1_*.h` hardware drivers for `fm1/tests/host.c` while compiling **100% of `aerofmone.c`, `aero_*.h`, `aero_dsp_solver.c`, and `aerofmone_dsp.c` unchanged** with the host C compiler (`cc -O2`):
+
+- **Exact `44.1 kHz` `256`-Frame Audio Callback:** Steps `fm1_ms` deterministically alongside `app_audio()`, writing the exact 16-bit stereo USB Audio stream to `fm1/build/host/aerofmone.wav`.
+- **Exact `240x240` RGB565 ST7789 Framebuffer:** Captures byte-swapped SPI LCD blits (`lcd_blit` / `lcd_fill`) into `fb[240 * 240]`, exporting crisp `480x480` nearest-neighbor `.png` screenshots at any timestamp via `T shot` (or `FPS`-locked `.ppm` video frames for `ffmpeg`).
+- **RAM-Backed Flash Sectors:** Simulates `store.h`'s exact `4 KiB` sector limits (`settings`, `NBLOB` scenes, `NSLOT` slots) so migration and persistence logic run identically on desktop.
+- **Declarative Event Script DSL:** Test scripts drive keys, buttons, rotary encoders, MIDI, wheels, and pads at millisecond resolution:
+
+```text
+# Example host simulation script
+750  shot                 # Capture boot splash screen at 750 ms
+1500 keys 0x4080          # Press C4 + G4 duophonic fifth on FM-1 keybed
+2100 enc 1 18             # Turn ALGORITHM encoder +18 detents (increase breath/overblow)
+2500 midi 0xB0 2 110      # Send USB-MIDI CC2 Breath Control = 110
+3000 clock 128 96         # Stream 96 external MIDI Clock (0xF8) pulses at 128 BPM
+3500 btn 11               # Tap BTN_SEQ -> open 2-Voice Sequencer
+4000 shot                 # Capture PNG screenshot at 4,000 ms
+4500 end                  # Finish render -> write aerofmone.wav
+```
+
+---
+
+## 3. Automated Regression & Hardware-Safety Suite (`run_tests.sh`)
+
+Every change must pass `AC79_SDK=$PWD/vendor/ac79 sh fm1/tests/run_tests.sh` (`ALL TESTS PASSED`), which executes **15 automated host, protocol, bootloader, and flash-layout verification suites** without requiring physical hardware attached:
+
+| Test Target | Source File | What It Verifies |
+| :--- | :--- | :--- |
+| **FM-1 & SMK-37 Host Runs** | `tests/run_host.sh` + `scripts/{midi,smk37,basics}.txt` | End-to-end boot, duophonic keybed/MIDI play, TRS MIDI IN, pitch bend, sustain, `CC7` volume, SMK-37 velocity/pads/wheels, global click, and WAV/PNG output. |
+| **5-Minute MIDI Clock PLL** | `tests/clock_sync_test.py` | Verifies `kit_clock.h` / groove external `24 PPQN` sync stays sample-locked to a master clock for 5 simulated minutes with **zero step drift**. |
+| **USB SysEx Backup & Region Guard** | `tests/backup_test.c` | Tests `HELLO`, `READ`, `ERASE`, `WRITE`, `DONE` SysEx backup/restore commands (`kit_backup.h`) and proves out-of-bounds addresses cannot read or erase code/calibration Flash. |
+| **SMK-37 Flash Calibration Guard** | `tests/smk_flash_test.c` | Proves wear-leveled settings, `AEROFM1` owner tags, and Scene blobs never touch factory `BTIF`/`USRTRIM`, `key_mac`, or bootloader sectors. |
+| **SMK-37 Pitch Wheel Deadband** | `tests/smk_wheel_test.c` | Sweeps ADC wheel hysteresis at arbitrarily slow rates and verifies pitch bend always returns cleanly to exact `0` at center rest. |
+| **OTA Entry & Staging (`FM-1` & `SMK-37`)** | `tests/ota_test.c` | Simulates `M-UPGRADE` SysEx handshake (`usb.c` + `ota.c`) across FM-1 and SMK-37 (`Pro`, `Elite`, `MKE-P37`), verifying staging writes and `ota-*` boot records. |
+| **Bootloader UI Screens** | `tests/ldr_screen_test.c` | Renders and verifies the RAM loader's `UPDATE MODE`, `WRITING` progress bar, and `UPDATE FAILED` screens. |
+| **Full Bootloader Flash Upgrade** | `tests/ldr_test.c` | Simulates a complete LZ4 firmware upgrade (`old.fwsc` $\to$ `aerofmone.fwsc`) on both FM-1 and SMK-37 flash maps, asserting all protected factory regions remain byte-for-byte untouched. |
+| **SMK-37 `.fwsc` Container Layout** | `tests/smk_pkg_test.py` | Audits `PRCT` `0x9D000` offsets, stock region tables, model identities (`96N`), and loader markers. |
+| **USB Installer Protocol Suite** | `tests/install_test.py` | Tests `fm1_install.py` port discovery (`Aerofmone`, `Aerofmone OTA`, `FM-1`, `SMK-37`), interrupted update-mode resume, and cross-model rejection guards. |
+
+---
+
+## 4. Acoustic, Click-Audit & CPU Profiling Methodology
+
+Beyond functional tests, physical-modeling DSP requires quantitative signal and cycle verification:
+
+### 4.1 Second-Difference (`max |d²y|`) Click & Discontinuity Auditing
+
+Sub-millisecond parameter glitches (1-sample modulation jumps, shell bypass steps, or Flash mute edges) are often invisible in an RMS meter yet immediately audible on headphones. During development, custom host scripts swept all 5 LFO shapes, all 21 modulation destinations, `RIGID <-> GLASS` shell toggles, preset changes, octave jumps, and post-unlatch Flash saves while measuring the **discrete second derivative** of the rendered `44.1 kHz` waveform:
+
+$$d_2[n] = \bigl|y[n] - 2\,y[n-1] + y[n-2]\bigr|$$
+
+Verifying `overall_max_d2 == steady_state_d2` (`0.0585` across `462,848` frames, with zero transient spikes) mathematically proved the absence of 1-sample step discontinuities across every interactive transition.
+
+### 4.2 Disassembly Inspection & Live Hardware Microsecond Telemetry
+
+1. **Static/Dynamic Disassembly Profiling (`fm1/build/aerofmone.dis`):** Parsing `pi32v2-objdump` output counts exact `fadd`/`fmul`/`fdiv` operations, `[sp + offset]` stack spills, and `call` targets per loop iteration (`aero_voice_process_block_f32` and `aero_voice_compute_targets` at `~10.5k` dynamic instructions $\approx 65\text{–}100\;\mu\text{s}$).
+2. **Live Hardware Cycle Counter (`PAGE_GLO` `ISR CPU`):** Inside `app_audio()` (`aero_synth.h:866, 971`), `fm1_ticks()` measures exact elapsed hardware microseconds for every `256`-frame (`5,805 µs`) DMA half-buffer and displays `last_audio_us` live on `K4` of `PAGE_GLO`:
+   - **Both voices sleeping (`awake == 0`):** `< 120 µs` (`~2%` of budget)
+   - **1 active `88.2 kHz` voice + 4-mode shell:** `~1,350 – 1,500 µs` (`~25%` of budget)
+   - **2 active `88.2 kHz` duophonic voices + 4-mode shells + sequencer:** `~2,600 – 2,900 µs` (`~45–50%` of budget, leaving `~3,000 µs` headroom for USB Audio/MIDI, `TIMER5` LED scan, and SPI LCD).
+
+---
+
+[← Isometric 3D UI & Hardware Ergonomics](04-ui-and-interaction-design.md) · [Back to Index](README.md) · [Next: Design Decisions, Bugs Solved & Lessons Learned →](06-design-decisions-and-lessons.md)

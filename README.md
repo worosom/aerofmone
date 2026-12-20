@@ -1,5 +1,11 @@
 # Aerofmone
 
+<p align="center">
+  <img src="docs/images/splash.png" width="240" alt="Aerofmone Boot Splash" />
+  <img src="docs/images/page-bore.png" width="240" alt="Aerofmone Isometric Bore Page" />
+  <img src="docs/images/page-body.png" width="240" alt="Aerofmone Shell Formants Page" />
+</p>
+
 **Aerofmone** (`AeroFM-1`) is a true 2-voice duophonic physical-modeling aerophone synthesizer firmware for the **M-VAVE FM-1** (and **M-VAVE SMK-37 Pro / Elite / MKE-P37**), built on the [Dinghy](https://github.com/zvenson/dinghy) / [Felucca](https://github.com/hugelton/Felucca) / [SLOOP](https://github.com/isod89/sloop-fm1) bare-metal hardware platform (`GPL-3.0-only`).
 
 ## Features
@@ -18,8 +24,21 @@
 - **Real-Time Isometric 3D UI (`240x240`):**
   - Live 3D cutaway bore/windway/voicing visualizer, real-time sub-sample pitch detector (`Hz`), modal formant bars, ADSR/LFO scopes, and FM-1 Mirror support.
 
+## Documentation
+
+Detailed multi-page technical documentation covering the acoustic math, bare-metal platform, UI architecture, build/test infrastructure, and hardware engineering decisions lives in [`docs/`](docs/README.md):
+
+- **[Documentation Overview & Index](docs/README.md)**
+- **[01 — System Architecture & Bare-Metal Platform](docs/01-architecture-and-hardware.md)**
+- **[02 — Physical Modeling & Acoustic DSP Engine](docs/02-physical-modeling-dsp.md)**
+- **[03 — Duophonic Synthesis, Modulation & Sequencer](docs/03-synthesis-modulation-and-groove.md)**
+- **[04 — Isometric 3D UI & Hardware Ergonomics](docs/04-ui-and-interaction-design.md)**
+- **[05 — Build Pipeline, Simulator, Testing & Profiling](docs/05-build-testing-and-profiling.md)**
+- **[06 — Design Decisions, Bugs Solved & Lessons Learned](docs/06-design-decisions-and-lessons.md)**
+
 ## Repository Layout
 
+- `docs/` — Multi-page technical documentation and live `240x240` simulator UI screenshots.
 - `src/` — Portable freestanding single-precision C physical-modeling DSP library (`aerofmone_dsp.h`, `aero_dsp_solver.c`, `aerofmone_dsp.c`).
 - `fm1/firmware/` — Bare-metal `AC791N` (`pi32v2`) HAL, loader, USB/MIDI/LCD platform, and modular UI/synth/groove firmware (`fm1/firmware/src/aero_*.h`, `aerofmone.c`).
 - `fm1/tools/` — Firmware builder (`build.py`), `.fwsc` packager (`fm1pkg_make.py`), and USB SysEx installer (`fm1_install.py`).
