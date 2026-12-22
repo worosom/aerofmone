@@ -190,19 +190,24 @@ The forward mode does not use the instrument's jet voicing. Two values come from
 
 The recorder is that of Auvray et al. (arXiv:1601.05545). They quote 265 mm, about 105 cents flat; `length=246.2` was fitted to their 564.5 Hz, and ears (5.6 mm), edge (15 degrees) and offset (0.1 mm) are assumed. Organ-pipe ranges combine Verge (1995) and Ernoult (2016, Fig. 5.10, read by eye), whose pressure scale is uncertain.
 
+### Played pitch
+
+The tool follows the measured bending of the pitch with pressure. In plain air (Verge, Fig. 2.5, `offset=0.5`) the pipe plays 508, 510, 513, 517 and 520 Hz at 80, 100, 150, 200 and 300 Pa; the tool is 23 to 31 cents flat throughout, about 17 of which is its first resonance (509 against 514 Hz). Relative to the pitch at jet velocity / (window x frequency) = 7, Ernoult's Fig. 7.2 gives -10, +9, +21 and +28 cents at 6, 8, 10 and 12; the tool gives -14, +12, +30 and +44, so it bends somewhat too far when blown hard.
+
+Do not use the pitches in Verge's photo captions (458 to 477 Hz) as air data. Carbon dioxide was mixed into the supply for those photographs, 30 to 36 percent by pressure, which lowers the 514 Hz resonance to 464-472 Hz. With the sound speed and density of a one-third mixture the tool plays 456, 465 and 468 Hz against 466, 477 and 476 Hz. The harmonics in the table below change by less than 1 dB with the gas.
+
 ### Known failures
 
 - **Soft blowing** needs about twice the real pressure.
 - **Third harmonic** of the organ pipe is 10 to 25 dB too weak. Verge's captions (Figs. 2.9-2.12) give the harmonics as pressures. The table converts them to the tool's scale, for `offset=0.5`; the captions put the microphone 5.05 mm from the open end, but only the 50.25 mm given elsewhere in the thesis yields plausible levels, so that is used:
 
-| Blowing pressure | Played, measured / tool | 2nd harmonic, measured / tool | 3rd harmonic, measured / tool |
-|:---|:---|:---|:---|
-| 59 Pa | 458 Hz / silent | -21 dB / - | -33 dB / - |
-| 108 Pa | 466 / 502 Hz | -16 / -21 dB | -25 / -50 dB |
-| 265 Pa | 477 / 512 Hz | 0 / -10 dB | -20 / -32 dB |
-| 412 Pa | 476 / 516 Hz | +2 / -1 dB | -14 / -24 dB |
+| Blowing pressure | 2nd harmonic, measured / tool | 3rd harmonic, measured / tool |
+|:---|:---|:---|
+| 59 Pa | -21 dB / silent | -33 dB / silent |
+| 108 Pa | -16 / -21 dB | -25 / -50 dB |
+| 265 Pa | 0 / -10 dB | -20 / -32 dB |
+| 412 Pa | +2 / -1 dB | -14 / -24 dB |
 
-- **Played pitch**: that pipe sounds 37 to 56 Hz below its measured 514 Hz resonance, the tool at most 12 Hz below. Unexplained; the photographs may have been taken with a different mouth arrangement.
 - **Recorder tone** depends strongly on an unknown. Only the first resonance (about 565 Hz) is published. Reaching it by shortening the bore (`length=246.2`) or by shortening the window correction (`length=265 correction=31.4`) moves the 3rd harmonic at 400 Pa from -43 to -20 dB with the same jet, so the recorder cannot calibrate the jet's harmonics until its higher resonances are known.
 - Tried on the 3rd harmonic and not adopted: stronger jet growth, a sharper split at the edge, a weaker or stronger window loss, and a jet speed that pulses with the mouth pressure. The pulsing jet adds 10 dB at 108 Pa but only 2 to 3 dB at 265 and 412 Pa. Pulsing with a source 1.5 times stronger comes within 2 to 6 dB, but the pipe then plays 20 to 60 percent too loud and overblows at 483 Pa.
 - A source 1.5 to 2.25 times stronger brings the level up to Ernoult's, but widens the recorder's hysteresis well past the measured one, so it was not adopted.
