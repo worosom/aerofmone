@@ -149,6 +149,13 @@ Building a true 2-voice physical-modeling aerophone on a bare-metal microcontrol
 - **Porous walls, and what they did not fix:** the bore's wall loss had been corrected to the smooth-rigid value, which left the vessels' upper air modes `30–50%` more resonant than when the presets were voiced. Clay, ceramic and gourd now carry a wall-absorption factor that restores those Qs. The 3rd and 5th partials that were blamed on them did not move (`VESSEL` `-8.9 dB` re the fundamental, before `-8.8 dB`): they are forced by the source, and a mode's damping sets how long it rings, not how hard a harmonic next to it is driven.
 - **Lessons:** (1) When an artifact sits on a clock of the engine, change the clock before theorising: one build settled what five hypotheses had not. (2) Test what a parameter lets the player do, not its default: a slow fade is a quasi-static sweep through every regime below the playing point, and no harness had gone below it. (3) Prefer the remedy defined in the variable that separates the cases ($f\tau$ separates hydrodynamic modes; frequency does not).
 
+### Clicks in the USB Recording That the Speaker Did Not Have
+
+- **Symptom:** a recording over USB audio crackled while the jack was clean. A capture from the device showed about `60` runs a second of `12–15` identical frames while notes sounded, and none in silence.
+- **Cause:** the platform rendered a whole `256`-frame half and only then copied it to the USB ring, while the host kept draining `44` frames every millisecond of the render. The ring's fill band (`80..128` frames, measured when the render starts) holds for a render under about `1.5 ms`; two aerophone voices take several, so the ring ran dry at the end of nearly every other render, the last frame was repeated, and packets one frame long paid the delay back. A timing model of the ring reproduces the measured rate and run lengths for a render of `3.5–4.5 ms`. A light synth never gets there, which is why the platform code had not shown it.
+- **Fix:** the ring is fed when the audio interrupt is entered, before the render, from the half that starts playing at that moment (`fm1_alnk0_irq` in `platform.c`). The feed now runs on the I2S clock and no longer depends on what the render costs. The band is the one documented for `256`-frame halves (`96..160`).
+- **Lesson:** a buffer between two clocks must be fed at a time that does not depend on the load. The headroom measured with one firmware's render time does not carry over to a heavier one.
+
 ---
 
 [← Build Pipeline, Simulator, Testing & Profiling](05-build-testing-and-profiling.md) · [Back to Documentation Index](README.md)

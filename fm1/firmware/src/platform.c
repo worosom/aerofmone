@@ -114,6 +114,7 @@ static volatile uint32_t fm1_ms;                /* milliseconds since power-on (
 #if BOARD_SMK37 && FELUCCA_UART
 #error "BOARD_SMK37: no UART MIDI IN (RX on PH8, a key-matrix row on the SMK)"
 #endif
+#define UAC_TAP_SH 7u                           /* the USB audio tap reads the I2S buffer: Q15 << 7 (fm1_alnk0_irq) */
 #include "usb.c"
 #if FELUCCA_UART
 #include "midi_uart.c"                          /* (sloopDX's, after Felucca Salt: the ring read by content; cable 1) */
@@ -370,18 +371,27 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) 
     p = fm1_audio_pending();
     fm1_audio_ack_aux(p);
     if (p & FM1_AUDIO_HALF) {
-        int32_t *o = &abuf[fm1_audio_free_half() * HALF_WORDS];
-        uint32_t i, b;
+        uint32_t h = fm1_audio_free_half(), i;
+        int32_t *o = &abuf[h * HALF_WORDS];
+#if FELUCCA_UAC
+        {   /* the computer records what the speaker plays: the other half, rendered one interrupt ago and
+             * starting to play now. It goes to the USB ring here, before the render, so the ring is fed on
+             * the I2S clock however long the render takes (fed after it, a heavy render let the host run the
+             * ring dry: usb.c). The values are Q15 << 7, clipped before the shift: the tap shifts them back. */
+            const int32_t *pl = &abuf[(h ^ 1u) * HALF_WORDS];
+            uint32_t b;
+            uac_render_start();
+            for (b = 0; b < HALF_FRAMES; b += 32u)
+                uac_tap(pl + 2u * b, 32u);
+        }
+#endif
         for (i = 0; i < HALF_WORDS; i++)
             o[i] = 0;
-        UAC_ONLY(uac_render_start());
         app_audio(o, HALF_FRAMES);
         for (i = 0; i < HALF_WORDS; i++) {
             int32_t v = (o[i] * master_q12) >> 12;
             o[i] = v > 32767 ? 32767 : v < -32767 ? -32767 : v;
         }
-        for (b = 0; b < HALF_FRAMES; b += 32u)
-            UAC_ONLY(uac_tap(o + 2u * b, 32u));   /* the computer records what the speaker plays */
         for (i = 0; i < HALF_WORDS; i++)
             o[i] <<= 7;
         fm1_audio_ack_half();

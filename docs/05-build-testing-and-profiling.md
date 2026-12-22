@@ -136,6 +136,15 @@ Verifying `overall_max_d2 == steady_state_d2` (`0.0585` across `462,848` frames,
    - **Equal-section stepped bores** (tapered / vessel presets) add 6 first-order allpasses per frame (`~+50` instructions, `~+8%` per voice); cylinder presets skip them (`~+1%`). The jet-drive rework (derivative source, jet-formation term, 4-pole receptivity, per-sample parameter ramps) adds `~+50` static loop instructions (`~+4%`). Worst case, two tapered voices: `~2,350` → `~2,640 µs` (static disassembly estimate, not yet re-measured on silicon). The jet-wave saturation and the flow-continuous state update add `8` loop instructions (one multiply-accumulate per frame) plus `~100` per 16-sample sub-block; the per-sample delay ramp with its three-tap spread and the impedance ramps add `67` (two more interpolated reads of the jet line). Interpolating every port coefficient and the stub, cork and time-of-flight taps per sample adds another `68` to the bore loop and `28` to the post stage. Bore loop `1119 → 1262`, post stage `431 → 459`, stack spills `242 → 291`: about `+11%` per voice by static count (`+23%` against the original engine), which understates the cost if the extra spills bite; not yet measured on silicon.
    - **2 active native `44.1 kHz` duophonic voices + 4-mode shells + sequencer:** `~2,000 – 2,350 µs` (`~35–40%` of budget, leaving `> 3,400 µs` of headroom for `TIMER5` LED/key scan, USB Audio/MIDI ISRs, and SPI LCD).
 
+### 4.3 Auditing the USB Audio Stream From a Capture
+
+The jack and the USB stream carry the same samples, but the USB stream passes through a ring between two unlocked clocks (`usb.c`), and its faults are not in the host render. They are measured on the device, plugged into a computer:
+
+1. Record the class-compliant input (`Aerofmone`, 16-bit stereo, `44.1 kHz`) while a script plays held notes, two voices and fast passages over USB-MIDI.
+2. Count runs of identical consecutive frames above a small level. A ring that runs dry repeats its last frame, so an underrun is a flat run of roughly a packet's shortfall; music does not produce these above the noise floor of a decaying tail.
+
+Before the ring was fed at interrupt entry, a `28 s` capture held `1,336` such runs of ten or more frames above `|300|` (about `60` a second while notes sounded, `12–15` frames each). After, the same capture holds none. The remaining flat runs are quantised release tails below `|210|`.
+
 ---
 
 [← Isometric 3D UI & Hardware Ergonomics](04-ui-and-interaction-design.md) · [Back to Index](README.md) · [Next: Design Decisions, Bugs Solved & Lessons Learned →](06-design-decisions-and-lessons.md)

@@ -66,22 +66,28 @@ static struct {
 /* USB audio input. The I2S clock is not locked to USB (about 44,117.6 Hz against the host's 44,100):
  * the endpoint is asynchronous, so each 1 ms packet carries what the ring holds, 44 or 45 frames
  * (the 44.1 pattern) and one more or one fewer while the ring's fill drifts out of its band.
- * The render writes HALF_FRAMES (128) frames every 2.9 ms; the fill measured when a render starts is
- * the low point of that saw tooth, and is kept in UA_LO..UA_HI. A frame waits in the ring for that fill
- * plus its place in the render: 80..256 frames, ~3.8 ms on average (256-frame halves and a 96..160
- * band: ~5.8 ms). Measured under load (65 % CPU): a 64..112 band started renders at
- * 48..119 with no glitch; one render was once seen 29 frames under the floor: a packet (46) must
- * still be in hand then. */
+ * The ring is fed once per I2S half buffer, all HALF_FRAMES (256) at once, when the audio interrupt is
+ * entered and BEFORE it renders (platform.c: the half that starts playing then, rendered one interrupt
+ * earlier). So the ring is fed on the I2S clock whatever the render costs: fed after the render, as it was,
+ * the host drained 44 frames for every millisecond the render took before any of its frames arrived, and a
+ * render over ~1.5 ms ran the ring dry (Aerofmone, two voices: ~60 held runs of 12..15 frames a second in
+ * a recording, and a packet one frame long nearly every millisecond to pay them back).
+ * The fill measured at that entry is the low point of the saw tooth, and is kept in UA_LO..UA_HI: a frame
+ * waits in the ring for that fill plus its place in the half, 96..416 frames, ~5.8 ms on average. The floor
+ * leaves a packet (46) and 50 frames in hand for an interrupt entered late (~1.1 ms). */
 #define UA_N 512u                /* ring, frames (16-bit L | R << 16); a power of two */
-#define UA_PRIME 104u            /* silence ahead of the first rendered frame */
-#define UA_LO 80u                /* a render may start late: keep a packet and more in hand */
-#define UA_HI 128u
+#define UA_PRIME 128u            /* silence ahead of the first frame */
+#define UA_LO 96u                /* the interrupt may be entered late: keep a packet and more in hand */
+#define UA_HI 160u
+#ifndef UAC_TAP_SH
+#define UAC_TAP_SH 0u            /* the tap's input is Q15 << UAC_TAP_SH (platform.c: the I2S buffer, 7) */
+#endif
 #define UAC_RATE 44100u
 #if FELUCCA_UAC_48K
 /* 48 kHz: the same times in 48 kHz frames (x 160 / 147); a render of HALF_FRAMES gives 139..140 frames */
-#define UA_PRIME48 113u
-#define UA_LO48 87u
-#define UA_HI48 139u
+#define UA_PRIME48 139u
+#define UA_LO48 105u
+#define UA_HI48 174u
 #define UA_REND48 ((HALF_FRAMES * 160u + 146u) / 147u)
 #define UA_MAXF 49u              /* frames in the largest packet: 48 + 1 */
 _Static_assert(UA_HI48 + UA_REND48 + UA_MAXF < UA_N, "the ring holds the band, a render and a packet (48 kHz)");
@@ -972,7 +978,7 @@ static void ep3_tx(void)                                /* <= 63 bytes per packe
 
 #if FELUCCA_UAC
 /* ---- the audio input: audio.c produces (render start, then each block), TIMER5 consumes ---- */
-static __attribute__((noinline)) void uac_render_start(void)   /* audio ISR, before a half buffer renders */
+static __attribute__((noinline)) void uac_render_start(void)   /* audio ISR, on entry: before the taps and the render */
 {
     uint32_t fill;
     uac.feed = uac.alt && usb.config && uac.flowing;
@@ -980,7 +986,7 @@ static __attribute__((noinline)) void uac_render_start(void)   /* audio ISR, bef
         uac.go = 0;                                     /* not read (yet / any more): prime when it is */
         return;
     }
-    if (!uac.go || uac.ring48 != uac.r48) {             /* (re)start: silence ahead, then this render */
+    if (!uac.go || uac.ring48 != uac.r48) {             /* (re)start: silence ahead, then this half */
         uint32_t r = ua_r, i, prime = UA_PRIME;
         uac.go = 0;
 #if FELUCCA_UAC_48K
@@ -1028,7 +1034,7 @@ static __attribute__((noinline)) void uac_tap48(const int32_t *out, uint32_t n)
     }
     for (i = 0; i < n; i++) {
         uint32_t s = h & (RS_H - 1u);
-        int16_t l = (int16_t)uac_s16(out[2u * i]), r = (int16_t)uac_s16(out[2u * i + 1u]);
+        int16_t l = (int16_t)uac_s16(out[2u * i] >> UAC_TAP_SH), r = (int16_t)uac_s16(out[2u * i + 1u] >> UAC_TAP_SH);
         rs.l[s] = rs.l[s + RS_H] = l;
         rs.r[s] = rs.r[s + RS_H] = r;
         h++;
@@ -1092,8 +1098,8 @@ static __attribute__((noinline)) void uac_tap(const int32_t *out, uint32_t n)   
     }
 #else
     for (i = 0; i < n; i++)
-        ua_ring[(w + i) & (UA_N - 1u)] = (uint32_t)(uint16_t)uac_s16(out[2u * i]) |
-                                         (uint32_t)(uint16_t)uac_s16(out[2u * i + 1u]) << 16;
+        ua_ring[(w + i) & (UA_N - 1u)] = (uint32_t)(uint16_t)uac_s16(out[2u * i] >> UAC_TAP_SH) |
+                                         (uint32_t)(uint16_t)uac_s16(out[2u * i + 1u] >> UAC_TAP_SH) << 16;
 #endif
     RING_PUBLISH();
     ua_w = w + n;
