@@ -23,7 +23,7 @@ extern "C" {
 #define AERO_STUB_BUF_MASK  (AERO_STUB_BUF_SIZE - 1u)
 #define AERO_CORK_BUF_SIZE  32u
 #define AERO_CORK_BUF_MASK  (AERO_CORK_BUF_SIZE - 1u)
-#define AERO_TOF_BUF_SIZE   64u
+#define AERO_TOF_BUF_SIZE   256u   /* far end's time of flight down to ~62 Hz (64 clamped it below F#3) */
 #define AERO_TOF_BUF_MASK   (AERO_TOF_BUF_SIZE - 1u)
 #define AERO_JET_BUF_SIZE   1024u
 #define AERO_JET_BUF_MASK   (AERO_JET_BUF_SIZE - 1u)

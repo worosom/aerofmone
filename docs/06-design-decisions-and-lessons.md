@@ -156,6 +156,13 @@ Building a true 2-voice physical-modeling aerophone on a bare-metal microcontrol
 - **Fix:** the ring is fed when the audio interrupt is entered, before the render, from the half that starts playing at that moment (`fm1_alnk0_irq` in `platform.c`). The feed now runs on the I2S clock and no longer depends on what the render costs. The band is the one documented for `256`-frame halves (`96..160`).
 - **Lesson:** a buffer between two clocks must be fed at a time that does not depend on the load. The headroom measured with one firmware's render time does not carry over to a heavier one.
 
+### Flutes Without a Second Harmonic
+
+- **Finding (a review, not a complaint):** open pipes had almost no 2nd harmonic (`-22 dB`), and the 3rd harmonic of `FLUTE` jumped from `-16 dB` at C3 to `0 dB` at C4. The resonances were within a few cents of the harmonics, so the bore was not at fault.
+- **Causes:** the presets blew an almost perfectly centred jet, which can only drive odd harmonics; and the far end's time-of-flight line was too short below about F#3, which altered the interference between the two ends.
+- **Fix:** a realistic voicing offset on the open pipes, and a `256`-sample line. Both were tried in a scratch copy first.
+- **Lesson:** pitch, level and stability had all been checked per note. Neither fault shows there; it takes each harmonic plotted across the keyboard.
+
 ---
 
 [← Build Pipeline, Simulator, Testing & Profiling](05-build-testing-and-profiling.md) · [Back to Documentation Index](README.md)

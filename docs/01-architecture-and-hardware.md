@@ -46,7 +46,7 @@ flowchart LR
         DBG["0x01C07F00: Boot/Crash Status"]
         RAM_TEXT[".ram_text: 916 insns (Flash XIP-off driver)"]
         DATA_BSS[".data + .bss: 38,880 B / 98,304 B\n(App state, USB/MIDI rings, groove state)"]
-        POOL[".pool: 78,856 B / 344,064 B\n(AeroVoice voices[2] = 20.8 KiB + 56.25 KiB LCD canvas)"]
+        POOL[".pool: 80,704 B / 344,064 B\n(AeroVoice voices[2] = 22.6 KiB + 56.25 KiB LCD canvas)"]
         VEC["0x01C7FE00: Hardware IRQ Vector Table"]
     end
 
@@ -60,10 +60,10 @@ Each `AeroVoice` instance (`src/aerofmone_dsp.h`, `10,628 B` per voice at native
 
 - `seg_fwd[4][128]` + `seg_rev[4][128]` (`4,096 B`) — 4-section forward & reverse Kelly–Lochbaum bore waves ($x = 0 \leftrightarrow L$)
 - `stub_fwd[128]` + `stub_rev[128]` (`1,024 B`) — Downstream open-tonehole lattice stub ($x > L$)
-- `cork_buf[32]` (`128 B`) + `tof_buf[64]` (`256 B`) — Upstream headjoint cork cavity & stereo time-of-flight delay
+- `cork_buf[32]` (`128 B`) + `tof_buf[256]` (`1,024 B`) — Upstream headjoint cork cavity & stereo time-of-flight delay
 - `jet_buf[1024]` (`4,096 B`) — Convective Strouhal jet shear-layer velocity line
 
-Two `AeroVoice` structs total **`21,256 B` (`20.8 KiB`)** alongside the shared `CV_MAX = 240 * 120 * 2 = 57,600 B` 16-bit RGB565 scanline canvas in `.pool` (`78,856 B` total = `22.9%` of `.pool`). Placing `voices[2]` in `.pool` (`__attribute__((section(".pool")))` in `fm1/firmware/src/aero_types.h`) keeps core `.data + .bss` at a lean `38,880 B` (`39.6%` of the `96 KiB` limit) while leaving over `265 KiB` of `.pool` headroom free—and halves `aero_voice_reset()` buffer-clear time (accelerated further by 32-bit 4x-unrolled word `memset`/`memcpy` in `fm1/firmware/src/libc.c`).
+Two `AeroVoice` structs total **`23,104 B` (`22.6 KiB`)** alongside the shared `CV_MAX = 240 * 120 * 2 = 57,600 B` 16-bit RGB565 scanline canvas in `.pool` (`80,704 B` total = `23.5%` of `.pool`). Placing `voices[2]` in `.pool` (`__attribute__((section(".pool")))` in `fm1/firmware/src/aero_types.h`) keeps core `.data + .bss` at a lean `38,880 B` (`39.6%` of the `96 KiB` limit) while leaving over `265 KiB` of `.pool` headroom free—and halves `aero_voice_reset()` buffer-clear time (accelerated further by 32-bit 4x-unrolled word `memset`/`memcpy` in `fm1/firmware/src/libc.c`).
 
 ---
 
