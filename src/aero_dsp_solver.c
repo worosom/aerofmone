@@ -816,9 +816,14 @@ static const AeroMaterialSpec AERO_MATERIALS[AERO_MAT_COUNT] = {
 typedef struct {
     float bore_len_m, window_w_m, window_h_m, flue_h_m;   /* labium to foot; cut-up W; breadth H; flue height h */
     float window_cd;        /* vena-contracta factor of the window, both directions */
+    float jet_speed;        /* convection speed of the jet wave over the jet velocity */
+    float feedback, source; /* direct jet feedback and source distance, 1 = as published */
+    float windway_m;        /* effective length of the windway; 0 = the jet speed does not pulse */
     AeroPortGeom g;
+    float dp, dp_dc, du, pulse, vh_dc;          /* state: mouth pressure, its mean, jet speed ripple, ripple / U, feedback mean */
+    float tap[AERO_JET_BUF_SIZE];               /* window velocity alone, indexed like the jet buffer */
 } AeroBuilderPipe;
-static const AeroBuilderPipe *aero_builder_pipe;
+static AeroBuilderPipe *aero_builder_pipe;
 #endif
 
 void aero_voice_compute_targets(const AeroParams *p, float fs_os, AeroTargets *out_targets) {
@@ -840,6 +845,9 @@ void aero_voice_compute_targets(const AeroParams *p, float fs_os, AeroTargets *o
     float kh_sc   = (p->kh_gain      > 0.05f) ? clampf_aero(p->kh_gain,      0.35f, 2.50f) : 1.0f;
     float bore_sc = (p->bore_scale   > 0.05f) ? clampf_aero(p->bore_scale,   0.50f, 2.60f) : 1.0f;
     float vc_rat  = (p->vc_ratio     > 0.05f) ? clampf_aero(p->vc_ratio,     0.22f, 0.58f) : 0.45f;
+#ifdef AERO_BUILDER
+    if (aero_builder_pipe) vc_rat = aero_builder_pipe->jet_speed;
+#endif
     float rho     = (p->gas_rho      > 0.05f) ? clampf_aero(p->gas_rho,      0.20f, 2.40f) : AERO_RHO_AIR;
     float temp_c  = clampf_aero(p->air_temp_c, -10.0f, 50.0f);
     float taper   = (p->bore_taper   > 0.05f) ? clampf_aero(p->bore_taper,   0.25f, 2.20f) : 1.0f;

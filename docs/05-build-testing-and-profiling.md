@@ -173,48 +173,56 @@ These rows are the lossless window-and-bore equation; the tool, which uses the u
 
 ### Blowing: the jet
 
-The forward mode does not use the instrument's jet voicing. Two values come from published theory, and neither was fitted:
+The forward mode does not use the instrument's jet voicing. Its values are published or derived from theory; none was fitted here:
 
 - **Half-width 3/4 of the flue height** (instrument: 2/5). Matching momentum at the flue exit gives 2/5 for a parabolic profile and 3/4 for the flat profile of a short windway (Verge 1995, section 4.2.5).
-- **Receptivity corner at f h / U = 0.20** (instrument: 0.06). The Rayleigh equation for a Bickley jet of that width gives peak growth 0.368 / h at f h / U = 0.053 and convection speeds of 0.37-0.47 U up to twice that frequency; the engine's existing 0.36 and 0.45 agree. A corner at 0.20 follows the growth curve within about 1.5 dB, while 0.06 loses 6 dB at the peak.
+- **Receptivity corner at f h / U = 0.20** (instrument: 0.06). The Rayleigh equation for a Bickley jet of that width gives peak growth 0.368 / h at f h / U = 0.053 and convection speeds of 0.37-0.47 U up to twice that frequency. A corner at 0.20 follows the growth curve within about 1.5 dB, while 0.06 loses 6 dB at the peak.
 
-| | Measured | Instrument's jet | Forward mode |
-|:---|:---|:---|:---|
-| Recorder overblows | 695 Pa | 727 Pa | 694 Pa |
-| Recorder drops back | 534 Pa | 563 Pa | 476 Pa |
-| Organ pipe overblows | about 590-710 Pa | 578 Pa | 556 Pa |
-| Organ pipe drops back | about 280-335 Pa | 519 Pa | 379 Pa |
-| Organ pipe starts to speak | 25-45 Pa | 103 Pa | 78 Pa |
-| Organ pipe, edge 0.5 mm off axis, 270 Pa | plays | silent | plays |
-| Organ pipe, window / jet velocity, 270 Pa | 0.15 (Verge, edge 0.5 mm off axis), about 0.25-0.29 (Ernoult) | 0.11 (silent at 0.5 mm) | 0.17 (0.14 at 0.5 mm) |
+- **Direct feedback** (instrument: none). The jet's force on the labium also moves the air at the flue exit at once, without the pipe: dp / (2 j w rho W) (Verge 1994; Ernoult 2016, eq. 2.27 and 7.7). It has no free constant.
+- **Jet wave speed 0.62 U** (instrument: 0.45). Ernoult's fit, on this organ pipe, for a jet with that feedback. It is above the 0.37-0.47 of the linear theory; without the feedback Ernoult needs 0.498. The two belong together: feedback alone at 0.45 raises the speaking pressure to about 97 Pa.
+- **Pulsing jet speed**: the mouth pressure modulates the jet through the inertia of a 27 mm windway (Ernoult 2016, eq. 5.3; length from Verge). Its effect here is small, up to 2 dB on the harmonics.
+
+`speed`, `feedback`, `windway` and `source` change these; `speed=0.45 feedback=0 windway=0` gives the previous jet.
+
+| | Measured | Instrument's jet | Previous jet | Forward mode |
+|:---|:---|:---|:---|:---|
+| Recorder overblows | 695 Pa | 727 Pa | 694 Pa | 705 Pa |
+| Recorder drops back | 534 Pa | 563 Pa | 476 Pa | 432 Pa |
+| Organ pipe overblows | about 590-710 Pa | 578 Pa | 556 Pa | 510 Pa |
+| Organ pipe drops back | about 280-335 Pa | 519 Pa | 379 Pa | 368 Pa |
+| Organ pipe starts to speak | 25-45 Pa | 103 Pa | 78 Pa | 58 Pa |
+| Edge 0.5 mm off axis: starts to speak | 30 Pa | silent | 80 Pa | 60 Pa |
+| Edge 0.5 mm off axis: overblows | about 550 Pa | silent | 481 Pa | 498 Pa |
+| Edge 0.5 mm off axis: window / jet velocity at 108, 265, 412 Pa | 0.21, 0.15, 0.12 | silent | 0.14, 0.14, 0.10 | 0.18, 0.16, 0.13 |
 
 The recorder is that of Auvray et al. (arXiv:1601.05545). They quote 265 mm, about 105 cents flat; `length=246.2` was fitted to their 564.5 Hz, and ears (5.6 mm), edge (15 degrees) and offset (0.1 mm) are assumed. Organ-pipe ranges combine Verge (1995) and Ernoult (2016, Fig. 5.10, read by eye), whose pressure scale is uncertain.
 
 ### Played pitch
 
-The tool follows the measured bending of the pitch with pressure. In plain air (Verge, Fig. 2.5, `offset=0.5`) the pipe plays 508, 510, 513, 517 and 520 Hz at 80, 100, 150, 200 and 300 Pa; the tool is 23 to 31 cents flat throughout, about 17 of which is its first resonance (509 against 514 Hz). Relative to the pitch at jet velocity / (window x frequency) = 7, Ernoult's Fig. 7.2 gives -10, +9, +21 and +28 cents at 6, 8, 10 and 12; the tool gives -14, +12, +30 and +44, so it bends somewhat too far when blown hard.
+The tool follows the measured bending of the pitch with pressure. In plain air (Verge, Fig. 2.5, `offset=0.5`) the pipe plays 505, 508, 510, 513, 517 and 520 Hz at 60, 80, 100, 150, 200 and 300 Pa; the tool is 11 to 20 cents flat, about 17 of which is its first resonance (509 against 514 Hz). Relative to the pitch at jet velocity / (window x frequency) = 7, Ernoult's Fig. 7.2 gives -22, -10, +9, +21 and +28 cents at 5, 6, 8, 10 and 12; the tool gives -20, -9, +9, +23 and +34. The wave speed was fitted by Ernoult to that figure, so only Verge's curve is a partly independent check, on the same pipe.
 
-Do not use the pitches in Verge's photo captions (458 to 477 Hz) as air data. Carbon dioxide was mixed into the supply for those photographs, 30 to 36 percent by pressure, which lowers the 514 Hz resonance to 464-472 Hz. With the sound speed and density of a one-third mixture the tool plays 456, 465 and 468 Hz against 466, 477 and 476 Hz. The harmonics in the table below change by less than 1 dB with the gas.
+Do not use the pitches in Verge's photo captions (458 to 477 Hz) as air data. Carbon dioxide was mixed into the supply for those photographs, 30 to 36 percent by pressure, which lowers the 514 Hz resonance to 464-472 Hz. With the sound speed and density of a one-third mixture the tool plays 456, 460, 467 and 470 Hz against 458, 466, 477 and 476 Hz. The harmonics in the table below change by about 1 dB with the gas.
 
 ### Known failures
 
-- **Soft blowing** needs about twice the real pressure.
-- **Third harmonic** of the organ pipe is 10 to 25 dB too weak. Verge's captions (Figs. 2.9-2.12) give the harmonics as pressures. The table converts them to the tool's scale, for `offset=0.5`; the captions put the microphone 5.05 mm from the open end, but only the 50.25 mm given elsewhere in the thesis yields plausible levels, so that is used:
+- **Soft blowing** needs 60 Pa where the real pipe speaks from about 30.
+- **Register changes**: the recorder drops back to its first register about 100 Pa too low, and the organ pipe overblows somewhat early.
+- **Third harmonic** of the organ pipe is 6 to 27 dB too weak, worst when blown softly; the second is now close. Verge's captions (Figs. 2.9-2.12) give the harmonics as pressures. The table converts them to the tool's scale, for `offset=0.5`; the captions put the microphone 5.05 mm from the open end, but only the 50.25 mm given elsewhere in the thesis yields plausible levels, so that is used:
 
 | Blowing pressure | 2nd harmonic, measured / tool | 3rd harmonic, measured / tool |
 |:---|:---|:---|
-| 59 Pa | -21 dB / silent | -33 dB / silent |
-| 108 Pa | -16 / -21 dB | -25 / -50 dB |
-| 265 Pa | 0 / -10 dB | -20 / -32 dB |
-| 412 Pa | +2 / -1 dB | -14 / -24 dB |
+| 59 Pa | -21 / -26 dB | -33 / -55 dB |
+| 108 Pa | -16 / -16 dB | -25 / -52 dB |
+| 265 Pa | 0 / -5 dB | -20 / -28 dB |
+| 412 Pa | +2 / +2 dB | -14 / -20 dB |
 
-- **Recorder tone** depends strongly on an unknown. Only the first resonance (about 565 Hz) is published. Reaching it by shortening the bore (`length=246.2`) or by shortening the window correction (`length=265 correction=31.4`) moves the 3rd harmonic at 400 Pa from -43 to -20 dB with the same jet, so the recorder cannot calibrate the jet's harmonics until its higher resonances are known.
-- Tried on the 3rd harmonic and not adopted: stronger jet growth, a sharper split at the edge, a weaker or stronger window loss, and a jet speed that pulses with the mouth pressure. The pulsing jet adds 10 dB at 108 Pa but only 2 to 3 dB at 265 and 412 Pa. Pulsing with a source 1.5 times stronger comes within 2 to 6 dB, but the pipe then plays 20 to 60 percent too loud and overblows at 483 Pa.
-- A source 1.5 to 2.25 times stronger brings the level up to Ernoult's, but widens the recorder's hysteresis well past the measured one, so it was not adopted.
+- **Recorder tone** depends strongly on an unknown. Only the first resonance (about 565 Hz) is published. Reaching it by shortening the bore (`length=246.2`) or by shortening the window correction (`length=265 correction=31.4`) moves the 3rd harmonic at 400 Pa from -39 to -14 dB with the same jet, so the recorder cannot calibrate the jet's harmonics until its higher resonances are known.
+- Tried on the 3rd harmonic and not adopted: stronger jet growth, a sharper split at the edge, and a weaker or stronger window loss.
+- A source 1.5 times stronger (`source=1.5`) lets the pipe speak at about 50 Pa and brings the level up to Ernoult's 0.25-0.29, but the recorder then no longer overblows below 1000 Pa, so it is not the default.
 
 ### Why the instrument keeps its own jet
 
-With both values, all 128 preset notes keep their register and attacks are about 6 ms faster (45 to 39 ms), but the flutes' 3rd harmonic falls about 8 dB, every preset gets louder, OCARINA goes from 8 to 14 cents mean error, and slow fades that leave the fundamental rise from 9 to 18 of 128. Adopting it would mean revoicing the presets.
+With the first two values (the feedback, wave speed and pulsing were not tried on it), all 128 preset notes keep their register and attacks are about 6 ms faster (45 to 39 ms), but the flutes' 3rd harmonic falls about 8 dB, every preset gets louder, OCARINA goes from 8 to 14 cents mean error, and slow fades that leave the fundamental rise from 9 to 18 of 128. Adopting it would mean revoicing the presets.
 
 Passive modes agree with Openwind within 6 cents at f1 (straight, tapered and stopped); the 4th mode of a tapered bore is up to 44 cents off, because the engine has four bore sections.
 

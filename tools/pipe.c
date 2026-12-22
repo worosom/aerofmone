@@ -3,12 +3,16 @@
  * Forward mode: plays a flue pipe of given dimensions with the Aerofmone engine and reports what it does.
  *   cc -O2 -Isrc -o build/pipe tools/pipe.c -lm
  *   build/pipe length=265 bore=19 window=4 breadth=12 flue=1 [foot=19] [open=1] [edge=15] [ears=5.6] [offset=0.1]
- *              [correction=mm] [temp=20] [loss=0] [vena=0.6] [pressures=140,400] [ramp=50,1200,24] [wav=out.wav]
+ *              [correction=mm] [temp=20] [loss=0] [vena=0.6]
+ *              [speed=0.62] [feedback=1] [windway=27] [source=1] [pressures=140,400] [ramp=50,1200,24] [wav=out.wav]
  *   build/pipe check
  * Lengths in mm, angles in degrees, pressures in Pa. length runs from the mouth to the foot, inside.
  * correction replaces the window formula with a measured one: the length of bore the window acts like, which is
  * c / (2 f1) - length - 0.61 * foot radius for an open pipe sounding its passive resonance f1.
  * vena is the window's vena-contracta factor (0.6 published; the instrument engine is voiced at 0.92 out, 1.18 in).
+ * speed is that of the wave on the jet over the jet's own (0.62: Ernoult 2016, fitted with the direct feedback); feedback
+ * scales that feedback; windway is the windway's effective length, which sets how much the jet pulses (0 = not at all);
+ * source scales the published source distance.
  * Scope: one straight or evenly tapered bore, open or stopped at the foot; no finger holes.
  */
 #define AERO_BUILDER 1
@@ -26,7 +30,7 @@
 #include "aerofmone_dsp.c"
 
 #define FS 44100.0f
-typedef struct { double length, bore, foot, window, breadth, flue, open, edge, ears, offset, temp, loss, vena, correction; } Pipe;
+typedef struct { double length, bore, foot, window, breadth, flue, open, edge, ears, offset, temp, loss, vena, correction, speed, feedback, windway, source; } Pipe;
 typedef struct { double mra, ma, mr, total; } Window;
 
 /* Window inertance (kg/m^4): Ernoult & Fabre 2017, Acta Acust. united Ac. 103:106, eq. 16, 18 and 23. SI units. */
@@ -75,6 +79,7 @@ static void set_pipe(const Pipe *q, Window *wout) {
     }
     aero_params_default(&P);
     P.ref_window_mm = 0; P.gas_rho = (float)rho; P.air_temp_c = (float)q->temp; P.wall_loss = (float)q->loss;
+    B.jet_speed = (float)q->speed; B.feedback = (float)q->feedback; B.windway_m = (float)(q->windway * 1e-3); B.source = (float)q->source;
     B.window_cd = (float)q->vena; P.aperture_ratio = (float)q->open;
     P.labium_offset = (float)(q->offset * 1e-3 / (0.4 * q->flue * 1e-3) / 0.72);   /* y0 / b, b = 2h/5 */
     P.window_mm = 5.5f; P.bore_scale = 1.0f; P.bore_taper = (float)(q->foot / q->bore); P.rad_mix = 1.0f;
@@ -107,6 +112,7 @@ static double mode(const Pipe *q, int n, double f1) {
 #define BLK 16
 static void start(double pa) {
     P.breath_pa = (float)pa;
+    B.dp = B.dp_dc = B.du = B.pulse = B.vh_dc = 0;
     aero_voice_init(&V, FS); aero_voice_set_params(&V, &P); aero_voice_reset(&V); aero_voice_snap_smoothed(&V);
     V.sm_breath_pa = 0;
 }
@@ -116,7 +122,7 @@ static void run(double pa, float *vac, float *out) {
     uint32_t w0 = V.jet_wr;
     aero_voice_update_breath_fast(&V, (float)pa);
     aero_voice_process_block_f32(&V, out ? out : tmp, BLK);
-    for (int i = 0; i < BLK; ++i) vac[i] = V.jet_buf[(w0 + 1 + i) & AERO_JET_BUF_MASK];
+    for (int i = 0; i < BLK; ++i) vac[i] = B.tap[(w0 + 1 + i) & AERO_JET_BUF_MASK];
 }
 static double tone(const float *x, int n, double f) {   /* Hann-windowed amplitude at f */
     double re = 0, im = 0, sw = 0;
@@ -190,16 +196,16 @@ static void wav(const char *path, double pa) {
 }
 
 int main(int argc, char **argv) {
-    Pipe q = { 0, 0, 0, 0, 0, 0, 1, 15, 0, 0.1, 20, 0, 0.6, 0 };
+    Pipe q = { 0, 0, 0, 0, 0, 0, 1, 15, 0, 0.1, 20, 0, 0.6, 0, 0.62, 1, 27, 1 };
     const char *press = "", *rmp = NULL, *wv = NULL;
-    static const char *names[] = { "length", "bore", "foot", "window", "breadth", "flue", "open", "edge", "ears", "offset", "temp", "loss", "vena", "correction" };
+    static const char *names[] = { "length", "bore", "foot", "window", "breadth", "flue", "open", "edge", "ears", "offset", "temp", "loss", "vena", "correction", "speed", "feedback", "windway", "source" };
     if (argc == 2 && !strcmp(argv[1], "check")) return check();
     int ears = 0;
     for (int i = 1; i < argc; ++i) {
         char *e = strchr(argv[i], '='); int ok = 0;
         if (e) {
             size_t n = (size_t)(e - argv[i]);
-            for (int k = 0; k < 14; ++k) if (strlen(names[k]) == n && !strncmp(names[k], argv[i], n)) {
+            for (int k = 0; k < 18; ++k) if (strlen(names[k]) == n && !strncmp(names[k], argv[i], n)) {
                 char *end; ((double *)&q)[k] = strtod(e + 1, &end); ok = end != e + 1 && !*end; if (k == 8) ears = 1; }
             if (!strncmp(argv[i], "pressures=", 10)) { press = e + 1; ok = 1; }
             if (!strncmp(argv[i], "ramp=", 5)) { rmp = e + 1; ok = 1; }
@@ -216,6 +222,8 @@ int main(int argc, char **argv) {
         q.window / q.flue > 12 ? "window / flue above 12 is outside the jet model" :
         q.edge < 1 || q.edge > 90 || q.ears <= 0 ? "edge must be 1 .. 90 degrees and ears above 0" :
         q.temp < -10 || q.temp > 50 || q.open < 0 || q.open > 1 || q.vena < 0.3 || q.vena > 1.5 ? "temp must be -10 .. 50, open 0 .. 1 and vena 0.3 .. 1.5" :
+        q.speed < 0.2 || q.speed > 1 || q.feedback < 0 || q.feedback > 3 || q.source < 0.1 || q.source > 4 || q.windway < 0 || (q.windway > 0 && q.windway < 2) ?
+            "speed must be 0.2 .. 1, feedback 0 .. 3, source 0.1 .. 4 and windway 0 or above 2 mm" :
         L < 40 || L > 2500 ? "length must be 40 .. 2500 mm" : NULL;
     if (err) { fprintf(stderr, "%s\n", err); return 2; }
 
