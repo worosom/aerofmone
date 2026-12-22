@@ -100,11 +100,11 @@ flowchart TB
 | Metric | Measured Value | Budget / Limit |
 | :--- | :--- | :--- |
 | **Audio Sample Rate (`AERO_OS = 1`)** | `44.1 kHz` (`48 kHz` UAC) native `1x` | Stereo `256`-frame DMA half-buffer (`5,805 µs`) |
-| **Active 2-Voice Duophonic ISR Load** | `~2,000 – 2,350 µs` (`5,450 / 5,550 µs` DMA guard) | `< 5,805 µs` (`100%` hard deadline) |
+| **Active 2-Voice Duophonic ISR Load** | `~3,500 – 4,500 µs` (`5,450 / 5,550 µs` DMA guard) | `< 5,805 µs` (`100%` hard deadline) |
 | **Single-Voice Active ISR Load** | `~1,050 – 1,250 µs` (`~610` `pi32v2` insns/frame) | `< 5,805 µs` |
 | **Control-Rate `compute_targets` Solve** | `~7 – 15 µs` (`~1,200` dynamic FPU insns, `0` `libm`) | Throttled to note/knob edges or `344.5 Hz` |
 | **XIP Firmware Binary (`aerofmone.bin`)** | `155,788 B` (`26.8%`) | `581,564 B` (`0x8DFBC` FM-1 slot) |
 | **Core SRAM (`.data + .bss`)** | `38,880 B` (`39.6%`) | `98,304 B` (`96 KiB`) |
-| **DSP Voice Pool SRAM (`.pool`)** | `78,856 B` (`22.9%`, `2 × AeroVoice = 20.8 KiB`) | `344,064 B` (`336 KiB`) |
+| **DSP Voice Pool SRAM (`.pool`)** | `80,704 B` (`23.5%`, `2 × AeroVoice = 22.6 KiB`) | `344,064 B` (`336 KiB`) |
 | **Flash-Safe RAM Code (`.ram_text`)** | `916` instructions (`0` calls) | Zero XIP calls allowed |
 | **Installable Package (`aerofmone.fwsc`)** | `612,239 B` (`FM-1_960`) | USB SysEx OTA & WebMIDI compatible |

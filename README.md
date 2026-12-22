@@ -17,7 +17,7 @@
   - **4-Mode TPT SVF Vibro-Acoustic Shell Formants:** 9 physical body materials (`RIGID`, `CLAY`, `CERAMIC`, `BAMBOO`, `BOXWOOD`, `GOURD`, `BRASS`, `SILVER`, `GLASS`) with thin-wall compliance and SI shunt bore-wall admittance.
 - **True 2-Voice Duophony (`DUO`, `LAYER`, `MONO`):**
   - Independent `Pipe 1` and `Pipe 2` patches, 18 presets (17 acoustic aerophone models + per-pipe `USER` slot), and live `[1+2]` / `[>1]` / `[>2]` editing.
-  - Both voices together cost `~2,000–2,350 µs` of the `5,805 µs` audio budget on real `AC791N` silicon (`< 40%`).
+  - Both voices together cost `~3,500–4,500 µs` of the `5,805 µs` audio budget on real `AC791N` silicon (`~60–78%`).
 - **Dual Modulation & Envelopes:**
   - Per-pipe Breath Pressure ADSR, LFO with Delay + dedicated LFO ADSR, waveform morphing (`SINE`, `TRI`, `SAW`, `SQR`, `RND`), and dual modulation routing across 24 physical, topology, formant, pitch, and LFO self/cross-modulation destinations.
 - **Arpeggiator & 2-Voice 128-Step Sequencer:**
