@@ -147,4 +147,52 @@ Before the ring was fed at interrupt entry, a `28 s` capture held `1,336` such r
 
 ---
 
+## Forward Mode: Playing a Pipe of Given Dimensions
+
+The instrument carves its bore from the note. `tools/pipe.c` goes the other way on the desktop: it takes real dimensions and reports passive modes, sounding pitch, register changes and harmonics, using the same engine. The hooks in `aero_dsp_solver.c` are behind `AERO_BUILDER` and are not in the firmware.
+
+```sh
+mkdir -p build && cc -O2 -Isrc -o build/pipe tools/pipe.c src/aerofmone_dsp.c -lm
+build/pipe check      # window formula against the five recorders of Ernoult & Fabre 2017
+build/pipe length=283 bore=22.568 window=4 breadth=20 flue=1 ears=9.5 offset=0.25 pressures=110,270 ramp=10,1100,60
+```
+
+It handles one straight or evenly tapered bore, open or stopped, without finger holes. `length` runs from the mouth to the open end. The window follows Ernoult & Fabre (2017); its vortex loss uses the published vena-contracta factor 0.6 rather than the instrument's voicing.
+
+### Pitch: Verge's organ pipe, nothing fitted
+
+Verge (1995, sections 2.4 and 3.5, doi 10.6100/IR445111) gives a square 20 x 20 mm pipe, 283 mm long, and 11 measured passive resonances. `bore=22.568` is the round bore of equal area.
+
+| Mode | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 |
+|:---|:---|:---|:---|:---|:---|:---|:---|:---|:---|:---|:---|
+| Measured, Hz | 514 | 1057 | 1597 | 2157 | 2741 | 3292 | 3913 | 4460 | 5063 | 5657 | 6240 |
+| Formula, unflanged end, cents | -14 | -27 | -4 | +2 | -4 | +12 | -6 | +9 | +3 | +1 | +2 |
+| Formula, flanged end (as measured), cents | -27 | -40 | -17 | -11 | -17 | -1 | -20 | -4 | -11 | -13 | -12 |
+
+These rows are the lossless window-and-bore equation; the tool, which uses the unflanged end, gives f1 = 509 Hz (-16 cents). Ernoult's thesis quotes 300 mm for the same pipe, which puts every mode about 100 cents flat: quoted lengths need checking.
+
+### Blowing: a modified alto recorder
+
+Auvray et al. (arXiv:1601.05545) quote 265 mm, which is also about 105 cents flat. `length=246.2` was fitted to their 564.5 Hz, on the assumption that the same thing happened. Ears (5.6 mm), edge angle (15 degrees) and offset (0.1 mm, their model value) are assumed.
+
+| | Published | Forward mode |
+|:---|:---|:---|
+| Overblows, rising pressure | 695 Pa | 728 Pa |
+| Drops back, falling pressure | 534 Pa | 553 Pa |
+| Odd/even harmonic index, 400 Pa | about -2 dB | -27 dB |
+
+Their mode ratios (2.023, 3.066) are better matched by a shorter window correction (`correction=31.4` at 265 mm), which also repairs the harmonics but gives 763 and 449 Pa. Verge's measured ratios (2.056, 3.107) support the full formula.
+
+### Known failures
+
+- **Third harmonic** is far too weak on both instruments.
+- **Soft blowing:** Verge's pipe speaks from 25-45 Pa; here it needs about 95-105 Pa. With the edge 0.5 mm off the jet axis it does not speak at all, while the real one does.
+- **Level:** window velocity over jet velocity is about 0.11 where Ernoult (2016, Fig. 5.10c, read by eye) implies about 0.29.
+- **Drop-back on the organ pipe** is about 520 Pa against roughly 280-335 Pa.
+- Ernoult's fitted jet constants (source x2.25, growth 0.195 / h, convection 0.498) were tried and do not carry over from the pipe to the recorder, so they were not adopted.
+
+Passive modes agree with Openwind within 6 cents at f1 (straight, tapered and stopped); the 4th mode of a tapered bore is up to 44 cents off, because the engine has four bore sections.
+
+---
+
 [← Isometric 3D UI & Hardware Ergonomics](04-ui-and-interaction-design.md) · [Back to Index](README.md) · [Next: Design Decisions, Bugs Solved & Lessons Learned →](06-design-decisions-and-lessons.md)
