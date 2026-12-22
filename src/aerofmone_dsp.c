@@ -38,6 +38,15 @@
 #endif
 
 /*
+ * Bickley half-width of the jet over the flue height, b / h. Matching the jet's momentum to the flue exit gives 2/5 for
+ * a developed (parabolic) exit profile and 3/4 for the flat profile of a short windway (Verge 1995, section 4.2.5).
+ * The instrument is voiced at 2/5; tools/pipe.c uses 3/4, which fits measured pipes better (docs/05).
+ */
+#ifndef AERO_JET_HALFWIDTH
+#define AERO_JET_HALFWIDTH 0.4f
+#endif
+
+/*
  * Saturation of the jet wave. e^{beta W/h} is linear theory: the deflection it predicts at the labium is unbounded
  * (11 half-widths on BOTTLE, 20+ on any pipe while the breath falls and the bore still rings), and tanh() of such
  * a wave is a square wave whose d/dt, the jet-drive source, is a train of 4-sample spikes with a flat spectrum. A
@@ -1044,10 +1053,14 @@ void aero_voice_process_block_stereo_f32(AeroVoice * __restrict v,
             v->jet_amp2 += sat_a * (2.0f * v->jet_msq - v->jet_amp2);
             float a_rel  = kh_lin * b_rel * (1.0f / AERO_JET_SAT);
             sc.kh_eta_gain = kh_lin / aero_sqrtf_nr(1.0f + a_rel * a_rel * v->jet_amp2);
+#ifdef AERO_BUILDER
+            sc.kh_eta_gain *= 0.4f / AERO_JET_HALFWIDTH;   /* deflection and offset in half-widths of the wider jet */
+            sc.y0_eff      *= 0.4f / AERO_JET_HALFWIDTH;
+#endif
 
             /* Source coefficient rho delta_d b U_B / W, delta_d = (4/pi) sqrt(2 h W) (Verge), b = 2h/5; x fs. */
             float delta_d = 1.27323954f * aero_sqrtf_nr(2.0f * h_eff * w_eff);
-            float k_jd    = rho_gas * delta_d * (0.4f * h_eff) / w_eff * fs_os;
+            float k_jd    = rho_gas * delta_d * (AERO_JET_HALFWIDTH * h_eff) / w_eff * fs_os;
             float pd_new  = k_jd * v_j;      /* ramped from the last sub-block's end value: k_jd moves in a glide too */
             sc.p_drive    = v->jet_pdrive_prev;
             sc.d_p_drive  = (pd_new - v->jet_pdrive_prev) * inv_fsub;

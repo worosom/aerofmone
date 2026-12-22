@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /*
  * Forward mode: plays a flue pipe of given dimensions with the Aerofmone engine and reports what it does.
- *   cc -O2 -Isrc -o build/pipe tools/pipe.c src/aerofmone_dsp.c -lm
+ *   cc -O2 -Isrc -o build/pipe tools/pipe.c -lm
  *   build/pipe length=265 bore=19 window=4 breadth=12 flue=1 [foot=19] [open=1] [edge=15] [ears=5.6] [offset=0.1]
  *              [correction=mm] [temp=20] [loss=0] [vena=0.6] [pressures=140,400] [ramp=50,1200,24] [wav=out.wav]
  *   build/pipe check
@@ -12,12 +12,18 @@
  * Scope: one straight or evenly tapered bore, open or stopped at the foot; no finger holes.
  */
 #define AERO_BUILDER 1
+/* The jet of a real short windway, from published theory rather than the instrument's voicing: half-width 3/4 h, and a
+ * receptivity corner at f h / U = 0.20, which follows the spatial growth of a Bickley jet (Rayleigh equation) of that
+ * width within about 1.5 dB up to f h / U = 0.23. */
+#define AERO_JET_HALFWIDTH 0.75f
+#define AERO_KH_STH 0.20f
 #include "aero_dsp_solver.c"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #undef aero_sqrtf_nr
 #undef clampf_aero
+#include "aerofmone_dsp.c"
 
 #define FS 44100.0f
 typedef struct { double length, bore, foot, window, breadth, flue, open, edge, ears, offset, temp, loss, vena, correction; } Pipe;

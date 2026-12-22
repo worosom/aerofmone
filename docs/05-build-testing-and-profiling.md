@@ -152,7 +152,7 @@ Before the ring was fed at interrupt entry, a `28 s` capture held `1,336` such r
 The instrument carves its bore from the note. `tools/pipe.c` goes the other way on the desktop: it takes real dimensions and reports passive modes, sounding pitch, register changes and harmonics, using the same engine. The hooks in `aero_dsp_solver.c` are behind `AERO_BUILDER` and are not in the firmware.
 
 ```sh
-mkdir -p build && cc -O2 -Isrc -o build/pipe tools/pipe.c src/aerofmone_dsp.c -lm
+mkdir -p build && cc -O2 -Isrc -o build/pipe tools/pipe.c -lm
 build/pipe check      # window formula against the five recorders of Ernoult & Fabre 2017
 build/pipe length=283 bore=22.568 window=4 breadth=20 flue=1 ears=9.5 offset=0.25 pressures=110,270 ramp=10,1100,60
 ```
@@ -171,25 +171,34 @@ Verge (1995, sections 2.4 and 3.5, doi 10.6100/IR445111) gives a square 20 x 20 
 
 These rows are the lossless window-and-bore equation; the tool, which uses the unflanged end, gives f1 = 509 Hz (-16 cents). Ernoult's thesis quotes 300 mm for the same pipe, which puts every mode about 100 cents flat: quoted lengths need checking.
 
-### Blowing: a modified alto recorder
+### Blowing: the jet
 
-Auvray et al. (arXiv:1601.05545) quote 265 mm, which is also about 105 cents flat. `length=246.2` was fitted to their 564.5 Hz, on the assumption that the same thing happened. Ears (5.6 mm), edge angle (15 degrees) and offset (0.1 mm, their model value) are assumed.
+The forward mode does not use the instrument's jet voicing. Two values come from published theory, and neither was fitted:
 
-| | Published | Forward mode |
-|:---|:---|:---|
-| Overblows, rising pressure | 695 Pa | 728 Pa |
-| Drops back, falling pressure | 534 Pa | 553 Pa |
-| Odd/even harmonic index, 400 Pa | about -2 dB | -27 dB |
+- **Half-width 3/4 of the flue height** (instrument: 2/5). Matching momentum at the flue exit gives 2/5 for a parabolic profile and 3/4 for the flat profile of a short windway (Verge 1995, section 4.2.5).
+- **Receptivity corner at f h / U = 0.20** (instrument: 0.06). The Rayleigh equation for a Bickley jet of that width gives peak growth 0.368 / h at f h / U = 0.053 and convection speeds of 0.37-0.47 U up to twice that frequency; the engine's existing 0.36 and 0.45 agree. A corner at 0.20 follows the growth curve within about 1.5 dB, while 0.06 loses 6 dB at the peak.
 
-Their mode ratios (2.023, 3.066) are better matched by a shorter window correction (`correction=31.4` at 265 mm), which also repairs the harmonics but gives 763 and 449 Pa. Verge's measured ratios (2.056, 3.107) support the full formula.
+| | Measured | Instrument's jet | Forward mode |
+|:---|:---|:---|:---|
+| Recorder overblows | 695 Pa | 727 Pa | 694 Pa |
+| Recorder drops back | 534 Pa | 563 Pa | 476 Pa |
+| Organ pipe overblows | about 590-710 Pa | 578 Pa | 556 Pa |
+| Organ pipe drops back | about 280-335 Pa | 519 Pa | 379 Pa |
+| Organ pipe starts to speak | 25-45 Pa | 103 Pa | 78 Pa |
+| Organ pipe, edge 0.5 mm off axis, 270 Pa | plays | silent | plays |
+| Organ pipe, window / jet velocity, 270 Pa | about 0.25-0.29 | 0.11 | 0.17 |
+| Organ pipe, 3rd harmonic, 270 Pa | about -10 to -21 dB | -38 dB | -35 dB |
+
+The recorder is that of Auvray et al. (arXiv:1601.05545). They quote 265 mm, about 105 cents flat; `length=246.2` was fitted to their 564.5 Hz, and ears (5.6 mm), edge (15 degrees) and offset (0.1 mm) are assumed. Organ-pipe ranges combine Verge (1995) and Ernoult (2016, Fig. 5.10, read by eye), whose pressure scale is uncertain.
 
 ### Known failures
 
-- **Third harmonic** is far too weak on both instruments.
-- **Soft blowing:** Verge's pipe speaks from 25-45 Pa; here it needs about 95-105 Pa. With the edge 0.5 mm off the jet axis it does not speak at all, while the real one does.
-- **Level:** window velocity over jet velocity is about 0.11 where Ernoult (2016, Fig. 5.10c, read by eye) implies about 0.29.
-- **Drop-back on the organ pipe** is about 520 Pa against roughly 280-335 Pa.
-- Ernoult's fitted jet constants (source x2.25, growth 0.195 / h, convection 0.498) were tried and do not carry over from the pipe to the recorder, so they were not adopted.
+- **Third harmonic** is far too weak on both instruments, and **soft blowing** still needs about twice the real pressure.
+- A source 1.5 to 2.25 times stronger brings the level up to Ernoult's, but widens the recorder's hysteresis well past the measured one, so it was not adopted.
+
+### Why the instrument keeps its own jet
+
+With both values, all 128 preset notes keep their register and attacks are about 6 ms faster (45 to 39 ms), but the flutes' 3rd harmonic falls about 8 dB, every preset gets louder, OCARINA goes from 8 to 14 cents mean error, and slow fades that leave the fundamental rise from 9 to 18 of 128. Adopting it would mean revoicing the presets.
 
 Passive modes agree with Openwind within 6 cents at f1 (straight, tapered and stopped); the 4th mode of a tapered bore is up to 44 cents off, because the engine has four bore sections.
 
