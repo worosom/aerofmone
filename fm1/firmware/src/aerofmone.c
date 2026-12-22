@@ -278,7 +278,14 @@ static void refresh_ui_screen(AeroAppState *app, uint32_t now) {
         else if (page == PAGE_LFO)  draw_lfo_canvas(base_pa, lfo_val, eff_lfo_depth, lfo_mod_depth, tel.rms);
         else if (page == PAGE_PHYS) draw_phys_canvas(&tel, &params, focus_rms, tel.rms);
         else if (page == PAGE_ARP)  draw_arp_canvas(tel.rms);
-        else                        draw_bore_canvas(&tel, &params, focus_rms, tel.rms);
+        else {
+            /* both pipes selected (and both sounding voices): the other pipe's vessel sits behind the focused one */
+            uint8_t both = (set.edit_target == EDIT_BOTH && set.voice_mode != VMODE_MONO) ? 1u : 0u;
+            draw_bore_canvas(&tel, &params, focus_rms, tel.rms,
+                             both ? ((fv_idx == 0u) ? &tel1 : &tel0) : NULL,
+                             both ? ((fv_idx == 0u) ? &p1 : &p0) : NULL,
+                             (fv_idx == 0u) ? tel1.rms : tel0.rms);
+        }
     }
 
     if (page == PAGE_SEQ || page == PAGE_SEQ_ACT) {

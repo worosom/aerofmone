@@ -31,10 +31,12 @@ static void cv_knob_cell(int32_t x, int32_t y, const char *lbl, const char *val,
 
 typedef struct { int32_t x, y; } IsoPt;
 
+static int32_t iso_ox = 34, iso_oy = 70;   /* screen origin of the cutaway (moved for the second pipe's vessel) */
+
 static IsoPt iso_pt(float x, float y, float z) {
     IsoPt p;
-    p.x = 34 + (int32_t)(x * 0.92f - y * 0.44f);
-    p.y = 70 + (int32_t)(-x * 0.14f - y * 0.28f - z);
+    p.x = iso_ox + (int32_t)(x * 0.92f - y * 0.44f);
+    p.y = iso_oy + (int32_t)(-x * 0.14f - y * 0.28f - z);
     return p;
 }
 
@@ -144,11 +146,8 @@ static void draw_header(uint32_t page, int8_t oct, uint8_t hold, uint8_t ch, uin
     lcd_fill(0u, 14u, 240u, 1u, C_BORDER);
 }
 
-static void draw_bore_canvas(const AeroTelemetry *tel, const AeroParams *p, float pipe_rms, float out_rms) {
-    char t1[40];
-    char num[16];
-    cv_begin(240u, 114u, C_BG);
-
+/* One pipe's isometric cutaway at the current iso origin; labels = 0 leaves the callouts out (the vessel behind) */
+static void bore_draw_vessel(const AeroTelemetry *tel, const AeroParams *p, float pipe_rms, uint8_t labels) {
     float alpha   = clampf_ui(p->aperture_ratio, 0.00f, 1.00f);
     float loss    = clampf_ui(p->wall_loss, 0.0f, 1.0f);
     float x0      = 0.0f;
@@ -446,6 +445,8 @@ static void draw_bore_canvas(const AeroTelemetry *tel, const AeroParams *p, floa
     cv_line_p(t_bb, t_ic, c_cut_line);
     cv_pset(t_tip.x, t_tip.y, C_WHITE);
 
+    if (!labels) return;
+
     /* ---- Layer 9: Clean Anatomical Labels & Dimension Callouts */
     IsoPt ww_anc = iso_pt(x_flue * 0.45f, d_mp_out * 0.5f, z_top_out);
     cv_text(4, 14, &FONT_XS, "WINDWAY", C_SUB);
@@ -487,6 +488,34 @@ static void draw_bore_canvas(const AeroTelemetry *tel, const AeroParams *p, floa
         cv_line(op_mid.x, op_bot.y + 2, ox + 21, oy - 2, C_BORDER);
         cv_text(ox, oy, &FONT_XS, op_lbl, C_SUB);
     }
+}
+
+/* Fade everything drawn so far halfway to the background: the vessel behind reads as the second pipe */
+static void bore_fade_canvas(void) {
+    const uint16_t bg_sw = swap16(C_BG);
+    const uint32_t bg_h  = ((uint32_t)C_BG & 0xF7DEu) >> 1;
+    uint32_t n = cv_w * cv_h;
+    for (uint32_t i = 0; i < n; i++) {
+        uint16_t px = cv_px[i];
+        if (px != bg_sw) cv_px[i] = swap16((((uint32_t)swap16(px) & 0xF7DEu) >> 1) + bg_h);
+    }
+}
+
+/* Bore page canvas. With both pipes selected (p_b != NULL) the other pipe's vessel is drawn first, faded and set
+ * back up and to the right, and the focused pipe's vessel over it with the callouts. */
+static void draw_bore_canvas(const AeroTelemetry *tel, const AeroParams *p, float pipe_rms, float out_rms,
+                             const AeroTelemetry *tel_b, const AeroParams *p_b, float rms_b) {
+    char t1[40];
+    char num[16];
+    cv_begin(240u, 114u, C_BG);
+
+    if (p_b && tel_b) {
+        iso_ox = 34 + 12; iso_oy = 70 - 15;
+        bore_draw_vessel(tel_b, p_b, rms_b, 0u);
+        bore_fade_canvas();
+        iso_ox = 34; iso_oy = 70;
+    }
+    bore_draw_vessel(tel, p, pipe_rms, 1u);
 
     /* RMS meter bar */
     cv_rect(229, 14, 5, 80, C_CARD);
@@ -507,10 +536,12 @@ static void draw_bore_canvas(const AeroTelemetry *tel, const AeroParams *p, floa
     const char *st_tag = " IDLE";
     if (tel->v_j_ms > 0.1f) {
         float st = tel->strouhal_target;
-        if (st < 0.140f)       { st_col = C_CYAN;  st_tag = " OVER"; }
-        else if (st < 0.185f)  { st_col = C_AMBER; st_tag = " PUSH"; }
-        else if (st <= 0.340f) { st_col = C_GREEN; st_tag = " SWEET"; }
-        else                   { st_col = C_AMBER; st_tag = " UNDER"; }
+        /* bands around the operating point f W / U = AERO_ST_NOM (they were written for 0.245) */
+        const float k = AERO_ST_NOM * (1.0f / 0.245f);
+        if (st < 0.140f * k)       { st_col = C_CYAN;  st_tag = " OVER"; }
+        else if (st < 0.185f * k)  { st_col = C_AMBER; st_tag = " PUSH"; }
+        else if (st <= 0.340f * k) { st_col = C_GREEN; st_tag = " SWEET"; }
+        else                       { st_col = C_AMBER; st_tag = " UNDER"; }
     }
     fmt_f2(t1, tel->strouhal_target, 2, st_tag);
     cv_text_align(72, 105, 94, &FONT_XS, t1, st_col, 1);
