@@ -226,7 +226,7 @@ static void fmt_mod_dest_live(char *out, uint8_t dest, uint32_t fv) {
         if (p->aperture_ratio <= 0.0005f) str_cpy(out, "CLOSED", 16u);
         else fmt_f2(out, p->aperture_ratio, (p->aperture_ratio < 0.10f) ? 3 : 2, "");
     } else if (dest == MOD_DEST_WINDOW) {
-        fmt_f2(out, p->window_mm, 1, "MM");
+        fmt_f2(out, p->window_mm / ((p->ref_window_mm > 0.5f) ? p->ref_window_mm : p->window_mm), 2, "X");
     } else if (dest == MOD_DEST_BORE_D) {
         fmt_f2(out, p->bore_scale, 2, "X");
     } else if (dest == MOD_DEST_VOICING) {
@@ -270,6 +270,14 @@ static void fmt_mod_dest_live(char *out, uint8_t dest, uint32_t fv) {
         fmt_f2(out, p->wall_loss, 2, "");
     } else if (dest == MOD_DEST_JET_CONV) {
         fmt_f2(out, p->vc_ratio, 2, "");
+    } else if (dest == MOD_DEST_TAPER) {
+        fmt_f2(out, p->bore_taper, 2, "X");
+    } else if (dest == MOD_DEST_TONEHOLE) {
+        fmt_int(out, (int32_t)(p->hole_lattice * 100.0f + 0.5f));
+        str_cpy(out + str_len(out), "%", 16u - str_len(out));
+    } else if (dest == MOD_DEST_EMBOUCH) {
+        fmt_int(out, (int32_t)(p->embouchure * 100.0f + 0.5f));
+        str_cpy(out + str_len(out), "%", 16u - str_len(out));
     } else if (dest == MOD_DEST_LFO_FREQ) {
         fmt_f2(out, vslot[fv].eff_lfo_rate_hz, 1, "HZ");
     } else if (dest == MOD_DEST_LFO_DPTH) {

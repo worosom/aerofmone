@@ -3,7 +3,9 @@
 #ifndef AERO_STORAGE_H
 #define AERO_STORAGE_H
 
-#include "aero_migrate.h"
+#include "aero_types.h"
+
+static AeroSceneBlob scene_scratch;
 
 static void load_preset_body_material(AeroPipePatch *pp, uint8_t idx) {
     if (idx >= NPRESET) idx = 0u;
@@ -14,17 +16,36 @@ static void load_preset_body_material(AeroPipePatch *pp, uint8_t idx) {
     pp->body_q_scale  = p->body_q_scale;
 }
 
+static void reset_pipe_fx(AeroPipePatch *pp, uint8_t idx) {
+    if (idx >= NPRESET) idx = 0u;
+    const AeroPreset *p = &PRESETS[idx];
+    pp->turb_pct          = p->turb_pct;
+    pp->flue_scale        = p->flue_scale;
+    pp->vortex_scale      = p->vortex_scale;
+    pp->kh_gain           = p->kh_gain;
+    pp->wall_loss         = p->wall_loss;
+    pp->vc_ratio          = p->vc_ratio;
+    pp->gas_rho           = p->gas_rho;
+    pp->air_temp_c        = p->air_temp_c;
+    pp->rad_mix           = p->rad_mix;
+    pp->breath_warmth_pct = p->breath_warmth_pct;
+}
+
 static void load_preset_physics(AeroPipePatch *pp, uint8_t idx) {
     if (idx >= NPRESET) idx = 0u;
     const AeroPreset *p = &PRESETS[idx];
-    pp->turb_pct     = p->turb_pct;
-    pp->flue_scale   = p->flue_scale;
-    pp->vortex_scale = p->vortex_scale;
-    pp->kh_gain      = p->kh_gain;
-    pp->bore_scale   = p->bore_scale;
-    pp->vc_ratio     = p->vc_ratio;
-    pp->gas_rho      = p->gas_rho;
-    pp->air_temp_c   = p->air_temp_c;
+    pp->turb_pct          = p->turb_pct;
+    pp->flue_scale        = p->flue_scale;
+    pp->vortex_scale      = p->vortex_scale;
+    pp->kh_gain           = p->kh_gain;
+    pp->bore_scale        = p->bore_scale;
+    pp->vc_ratio          = p->vc_ratio;
+    pp->gas_rho           = p->gas_rho;
+    pp->air_temp_c        = p->air_temp_c;
+    pp->bore_taper        = p->bore_taper;
+    pp->hole_lattice_pct  = p->hole_lattice_pct;
+    pp->embouchure_pct    = p->embouchure_pct;
+    pp->breath_warmth_pct = p->breath_warmth_pct;
     load_preset_body_material(pp, idx);
 }
 
@@ -78,24 +99,24 @@ static void setup_lamour_bass_pipe(AeroPipePatch *pp) {
 }
 
 static void set_defaults(void) {
-    set.ver         = 17u;
+    set.ver         = AERO_SETTINGS_VER;
     set.oct         = 0;
     set.ch          = 0u;
     set.breath_mode = BREATH_AUTO;
     set.vib_pct     = 25u;
     set.voice_mode  = VMODE_DUO;
     set.edit_target = EDIT_BOTH;
-    set.pad0        = 0u;
+    set.stereo_pct  = 100u;
     for (uint32_t v = 0u; v < NVOICES; v++) {
         set.pipe[v].vel_sens      = 60u;
         set.pipe[v].semi_ofs      = 0;
         set.pipe[v].cent_ofs      = 0;
         set.pipe[v].ref_preset    = 0u;
-        set.pipe[v].pad0          = 0u;
+        set.pipe[v].pad1          = 0u;
         set.user_pipe[v].vel_sens = 60u;
         set.user_pipe[v].semi_ofs = 0;
         set.user_pipe[v].cent_ofs = 0;
-        set.user_pipe[v].pad0     = 0u;
+        set.user_pipe[v].pad1     = 0u;
         load_preset_into_pipe(&set.user_pipe[v], PRESET_USER);
     }
     load_preset_into_pipe(&set.pipe[0], 0u); /* Pipe 1: OCARINA (Clay Lead) */
@@ -131,9 +152,12 @@ static void pipe_check(AeroPipePatch *pp) {
     if (pp->turb_pct > 300u) pp->turb_pct = 100u;
     if (pp->body_material >= AERO_MAT_COUNT) pp->body_material = AERO_MAT_CLAY;
     if (pp->body_mix_pct > 150u) pp->body_mix_pct = 65u;
-    pp->pad0          = 0u;
+    if (pp->hole_lattice_pct > 100u) pp->hole_lattice_pct = 0u;
+    if (pp->embouchure_pct > 100u) pp->embouchure_pct = 0u;
+    if (pp->breath_warmth_pct > 100u) pp->breath_warmth_pct = 35u;
+    pp->pad1          = 0u;
     pp->aperture      = clampf_ui(pp->aperture, 0.00f, 1.00f);
-    pp->window_mm     = clampf_ui(pp->window_mm, 3.0f, 12.0f);
+    pp->window_mm     = clampf_ui(pp->window_mm, 1.5f, 24.0f);   /* mm at A4; the UI keeps it within x0.5..x2 of the voicing */
     pp->wall_loss     = clampf_ui(pp->wall_loss, 0.0f, 1.0f);
     pp->labium_offset = clampf_ui(pp->labium_offset, -2.50f, 2.50f);
     pp->wall_thick_mm = clampf_ui(pp->wall_thick_mm, 2.0f, 12.0f);
@@ -148,6 +172,7 @@ static void pipe_check(AeroPipePatch *pp) {
     pp->air_temp_c    = clampf_ui(pp->air_temp_c, -10.0f, 50.0f);
     pp->formant_scale = clampf_ui(pp->formant_scale, 0.40f, 2.50f);
     pp->body_q_scale  = clampf_ui(pp->body_q_scale, 0.25f, 3.50f);
+    pp->bore_taper    = (pp->bore_taper > 0.05f) ? clampf_ui(pp->bore_taper, 0.25f, 2.20f) : 1.00f;
 }
 
 static void select_preset_for_pipe(uint32_t v, uint8_t idx) {
@@ -164,7 +189,7 @@ static void select_preset_for_pipe(uint32_t v, uint8_t idx) {
 }
 
 static void set_check(void) {
-    if (set.ver != 17u) { set_defaults(); return; }
+    if (set.ver != AERO_SETTINGS_VER) { set_defaults(); return; }
     if (set.oct < -2) set.oct = -2;
     if (set.oct > 2)  set.oct = 2;
     if (set.ch > 16u) set.ch = 0u;
@@ -172,7 +197,7 @@ static void set_check(void) {
     if (set.vib_pct > 100u) set.vib_pct = 25u;
     if (set.voice_mode > VMODE_MONO) set.voice_mode = VMODE_DUO;
     if (set.edit_target > EDIT_PIPE2) set.edit_target = EDIT_BOTH;
-    set.pad0 = 0u;
+    if (set.stereo_pct > 150u) set.stereo_pct = 100u;
     for (uint32_t v = 0u; v < NVOICES; v++) {
         pipe_check(&set.pipe[v]);
         set.user_pipe[v].preset = PRESET_USER;
@@ -208,18 +233,21 @@ static void flash_resume_audio(void) {
 #endif
 }
 
+static void settings_init_from_flash(void) {
+    set_defaults();
+    if (!settings_load(&set, sizeof set) && set.ver == AERO_SETTINGS_VER) {
+        set_check();
+        return;
+    }
+    set_defaults();
+}
+
 static void scenes_probe(void) {
     scene_used_mask = 0u;
     for (uint32_t s = 0u; s < NSCENE_SLOTS; s++) {
-        if ((!blob_load(s, &store_scratch.scene, sizeof store_scratch.scene) &&
-             store_scratch.scene.magic == SCENE_BLOB_MAGIC &&
-             store_scratch.scene.ver == 4u) ||
-            (!blob_load(s, &store_scratch.scene_v3, sizeof store_scratch.scene_v3) &&
-             store_scratch.scene_v3.magic == SCENE_BLOB_MAGIC &&
-             store_scratch.scene_v3.ver == 3u) ||
-            (!blob_load(s, &store_scratch.scene_v2, sizeof store_scratch.scene_v2) &&
-             store_scratch.scene_v2.magic == SCENE_BLOB_MAGIC &&
-             (store_scratch.scene_v2.ver == 1u || store_scratch.scene_v2.ver == 2u))) {
+        if (!blob_load(s, &scene_scratch, sizeof scene_scratch) &&
+            scene_scratch.magic == SCENE_BLOB_MAGIC &&
+            scene_scratch.ver == AERO_SCENE_VER) {
             scene_used_mask |= (uint8_t)(1u << s);
         }
     }
@@ -262,16 +290,16 @@ static int scene_save(uint32_t slot, uint32_t now, uint8_t *dirty_p, uint8_t *ui
     if (slot >= NSCENE_SLOTS) return -1;
     grv_arp_pack_to_store(&set.grv);
     set_check();
-    store_scratch.scene.magic       = SCENE_BLOB_MAGIC;
-    store_scratch.scene.ver         = 4u;
-    store_scratch.scene.oct         = set.oct;
-    store_scratch.scene.voice_mode  = set.voice_mode;
-    store_scratch.scene.edit_target = set.edit_target;
-    store_scratch.scene.pipe[0]     = set.pipe[0];
-    store_scratch.scene.pipe[1]     = set.pipe[1];
-    store_scratch.scene.grv         = set.grv;
+    scene_scratch.magic       = SCENE_BLOB_MAGIC;
+    scene_scratch.ver         = AERO_SCENE_VER;
+    scene_scratch.oct         = set.oct;
+    scene_scratch.voice_mode  = set.voice_mode;
+    scene_scratch.edit_target = set.edit_target;
+    scene_scratch.pipe[0]     = set.pipe[0];
+    scene_scratch.pipe[1]     = set.pipe[1];
+    scene_scratch.grv         = set.grv;
     flash_quiet_audio();
-    int rc = blob_save(slot, &store_scratch.scene, sizeof store_scratch.scene);
+    int rc = blob_save(slot, &scene_scratch, sizeof scene_scratch);
     if (rc == 0) {
         scene_used_mask |= (uint8_t)(1u << slot);
         if (settings_save(&set, sizeof set) == 0) {
@@ -289,18 +317,9 @@ static int scene_save(uint32_t slot, uint32_t now, uint8_t *dirty_p, uint8_t *ui
 
 static int scene_load(uint32_t slot, uint32_t now, uint8_t *dirty_p, uint8_t *ui_dirty_p) {
     if (slot >= NSCENE_SLOTS) return -1;
-    uint8_t loaded_v4 = (blob_load(slot, &store_scratch.scene, sizeof store_scratch.scene) == 0 &&
-                         store_scratch.scene.magic == SCENE_BLOB_MAGIC &&
-                         store_scratch.scene.ver == 4u) ? 1u : 0u;
-    uint8_t loaded_v3 = (!loaded_v4 &&
-                         blob_load(slot, &store_scratch.scene_v3, sizeof store_scratch.scene_v3) == 0 &&
-                         store_scratch.scene_v3.magic == SCENE_BLOB_MAGIC &&
-                         store_scratch.scene_v3.ver == 3u) ? 1u : 0u;
-    uint8_t loaded_v2 = (!loaded_v4 && !loaded_v3 &&
-                         blob_load(slot, &store_scratch.scene_v2, sizeof store_scratch.scene_v2) == 0 &&
-                         store_scratch.scene_v2.magic == SCENE_BLOB_MAGIC &&
-                         (store_scratch.scene_v2.ver == 1u || store_scratch.scene_v2.ver == 2u)) ? 1u : 0u;
-    if (!loaded_v4 && !loaded_v3 && !loaded_v2) {
+    if (blob_load(slot, &scene_scratch, sizeof scene_scratch) != 0 ||
+        scene_scratch.magic != SCENE_BLOB_MAGIC ||
+        scene_scratch.ver != AERO_SCENE_VER) {
         scene_used_mask &= (uint8_t)~(1u << slot);
         ui_notice = "SCENE SLOT IS EMPTY";
         ui_notice_until = now + 1800u;
@@ -310,35 +329,12 @@ static int scene_load(uint32_t slot, uint32_t now, uint8_t *dirty_p, uint8_t *ui
     scene_used_mask |= (uint8_t)(1u << slot);
     fm1_irq_off();
     grv_release_seq(&set.grv);
-    if (loaded_v4) {
-        set.oct         = store_scratch.scene.oct;
-        set.voice_mode  = store_scratch.scene.voice_mode;
-        set.edit_target = store_scratch.scene.edit_target;
-        set.pipe[0]     = store_scratch.scene.pipe[0];
-        set.pipe[1]     = store_scratch.scene.pipe[1];
-        set.grv         = store_scratch.scene.grv;
-    } else if (loaded_v3) {
-        set.oct         = store_scratch.scene_v3.oct;
-        set.voice_mode  = store_scratch.scene_v3.voice_mode;
-        set.edit_target = store_scratch.scene_v3.edit_target;
-        migrate_pipe_v16_to_cur(&set.pipe[0], &store_scratch.scene_v3.pipe[0]);
-        migrate_pipe_v16_to_cur(&set.pipe[1], &store_scratch.scene_v3.pipe[1]);
-        set.grv         = store_scratch.scene_v3.grv;
-    } else {
-        uint8_t sv2     = store_scratch.scene_v2.ver;
-        set.oct         = store_scratch.scene_v2.oct;
-        set.voice_mode  = store_scratch.scene_v2.voice_mode;
-        set.edit_target = store_scratch.scene_v2.edit_target;
-        migrate_pipe_v15_to_cur(&set.pipe[0], &store_scratch.scene_v2.pipe[0]);
-        migrate_pipe_v15_to_cur(&set.pipe[1], &store_scratch.scene_v2.pipe[1]);
-        if (sv2 == 1u) {
-            for (uint32_t v = 0u; v < NVOICES; v++) {
-                set.pipe[v].preset     = remap_v13_preset_idx(set.pipe[v].preset);
-                set.pipe[v].ref_preset = remap_v13_preset_idx(set.pipe[v].ref_preset);
-            }
-        }
-        set.grv         = store_scratch.scene_v2.grv;
-    }
+    set.oct         = scene_scratch.oct;
+    set.voice_mode  = scene_scratch.voice_mode;
+    set.edit_target = scene_scratch.edit_target;
+    set.pipe[0]     = scene_scratch.pipe[0];
+    set.pipe[1]     = scene_scratch.pipe[1];
+    set.grv         = scene_scratch.grv;
     set_check();
     grv_arp_unpack_from_store(&set.grv);
     grv_clk.length = set.grv.seq_len;

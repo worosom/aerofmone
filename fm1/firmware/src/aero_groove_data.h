@@ -35,7 +35,10 @@ enum {
     GRV_LOCK_BORE_D   = 9,
     GRV_LOCK_FORMANT  = 10,
     GRV_LOCK_BODY_MIX = 11,
-    GRV_LOCK_COUNT    = 12
+    GRV_LOCK_TAPER    = 12,
+    GRV_LOCK_TONEHOLE = 13,
+    GRV_LOCK_EMBOUCH  = 14,
+    GRV_LOCK_COUNT    = 15
 };
 
 enum {

@@ -115,7 +115,11 @@ static void handle_panel_encoders(AeroAppState *app, uint32_t now,
         }
         if ((e = fm1_enc_take(ENC_KNOB2)) != 0) {
             for (uint32_t v = 0u; v < NVOICES; v++) {
-                if ((emask >> v) & 1u) set.pipe[v].window_mm = clampf_ui(set.pipe[v].window_mm + (float)e * 0.2f, 3.0f, 12.0f);
+                if ((emask >> v) & 1u) {
+                    float w_ref = pipe_ref_window_mm(&set.pipe[v]);   /* x0.02 of the maker's window per detent */
+                    set.pipe[v].window_mm = clampf_ui(set.pipe[v].window_mm + (float)e * 0.02f * w_ref,
+                                                      WINDOW_FACTOR_MIN * w_ref, WINDOW_FACTOR_MAX * w_ref);
+                }
             }
             param_mask |= emask; app->dirty = 1u; app->t_change = now; app->ui_dirty = 1u;
         }
@@ -133,6 +137,40 @@ static void handle_panel_encoders(AeroAppState *app, uint32_t now,
         }
     } else if (page == PAGE_BODY) {
         if (body_subpage == 0u) {
+            if ((e = fm1_enc_take(ENC_KNOB1)) != 0) {
+                for (uint32_t v = 0u; v < NVOICES; v++) {
+                    if ((emask >> v) & 1u) {
+                        float cur_t = (set.pipe[v].bore_taper > 0.05f) ? set.pipe[v].bore_taper : 1.00f;
+                        set.pipe[v].bore_taper = clampf_ui(cur_t + (float)e * 0.04f, 0.25f, 2.20f);
+                    }
+                }
+                param_mask |= emask; app->dirty = 1u; app->t_change = now; app->ui_dirty = 1u;
+            }
+            if ((e = fm1_enc_take(ENC_KNOB2)) != 0) {
+                for (uint32_t v = 0u; v < NVOICES; v++) {
+                    if ((emask >> v) & 1u) {
+                        int32_t lv = (int32_t)set.pipe[v].hole_lattice_pct + e * 5;
+                        set.pipe[v].hole_lattice_pct = (uint8_t)(lv < 0 ? 0 : lv > 100 ? 100 : lv);
+                    }
+                }
+                param_mask |= emask; app->dirty = 1u; app->t_change = now; app->ui_dirty = 1u;
+            }
+            if ((e = fm1_enc_take(ENC_KNOB3)) != 0) {
+                for (uint32_t v = 0u; v < NVOICES; v++) {
+                    if ((emask >> v) & 1u) {
+                        int32_t ev = (int32_t)set.pipe[v].embouchure_pct + e * 5;
+                        set.pipe[v].embouchure_pct = (uint8_t)(ev < 0 ? 0 : ev > 100 ? 100 : ev);
+                    }
+                }
+                param_mask |= emask; app->dirty = 1u; app->t_change = now; app->ui_dirty = 1u;
+            }
+            if ((e = fm1_enc_take(ENC_KNOB4)) != 0) {
+                for (uint32_t v = 0u; v < NVOICES; v++) {
+                    if ((emask >> v) & 1u) set.pipe[v].wall_thick_mm = clampf_ui(set.pipe[v].wall_thick_mm + (float)e * 0.5f, 2.0f, 12.0f);
+                }
+                param_mask |= emask; app->dirty = 1u; app->t_change = now; app->ui_dirty = 1u;
+            }
+        } else if (body_subpage == 1u) {
             if ((e = fm1_enc_take(ENC_KNOB1)) != 0) {
                 int32_t m = (int32_t)set.pipe[fp_idx].body_material + e;
                 while (m < 0) m += (int32_t)AERO_MAT_COUNT;
@@ -159,37 +197,6 @@ static void handle_panel_encoders(AeroAppState *app, uint32_t now,
                     if ((emask >> v) & 1u) {
                         int32_t mv = (int32_t)set.pipe[v].body_mix_pct + e * 5;
                         set.pipe[v].body_mix_pct = (uint8_t)(mv < 0 ? 0 : mv > 150 ? 150 : mv);
-                    }
-                }
-                param_mask |= emask; app->dirty = 1u; app->t_change = now; app->ui_dirty = 1u;
-            }
-        } else if (body_subpage == 1u) {
-            if ((e = fm1_enc_take(ENC_KNOB1)) != 0) {
-                for (uint32_t v = 0u; v < NVOICES; v++) {
-                    if ((emask >> v) & 1u) set.pipe[v].wall_thick_mm = clampf_ui(set.pipe[v].wall_thick_mm + (float)e * 0.5f, 2.0f, 12.0f);
-                }
-                param_mask |= emask; app->dirty = 1u; app->t_change = now; app->ui_dirty = 1u;
-            }
-            if ((e = fm1_enc_take(ENC_KNOB2)) != 0) {
-                for (uint32_t v = 0u; v < NVOICES; v++) {
-                    if ((emask >> v) & 1u) set.pipe[v].rad_mix = clampf_ui(set.pipe[v].rad_mix + (float)e * 0.04f, 0.0f, 1.0f);
-                }
-                param_mask |= emask; app->dirty = 1u; app->t_change = now; app->ui_dirty = 1u;
-            }
-            if ((e = fm1_enc_take(ENC_KNOB3)) != 0) {
-                int32_t lg = (int32_t)(set.pipe[fp_idx].legato & 1u) + e;
-                uint8_t nlg = (uint8_t)(lg <= 0 ? 0u : 1u);
-                for (uint32_t v = 0u; v < NVOICES; v++) {
-                    if ((emask >> v) & 1u) set.pipe[v].legato = nlg;
-                }
-                pipe_tweaked_mask |= emask;
-                app->dirty = 1u; app->t_change = now; app->ui_dirty = 1u;
-            }
-            if ((e = fm1_enc_take(ENC_KNOB4)) != 0) {
-                for (uint32_t v = 0u; v < NVOICES; v++) {
-                    if ((emask >> v) & 1u) {
-                        int32_t vs = (int32_t)set.pipe[v].vel_sens + e * 5;
-                        set.pipe[v].vel_sens = (uint8_t)(vs < 0 ? 0 : vs > 100 ? 100 : vs);
                     }
                 }
                 param_mask |= emask; app->dirty = 1u; app->t_change = now; app->ui_dirty = 1u;
@@ -234,6 +241,15 @@ static void handle_panel_encoders(AeroAppState *app, uint32_t now,
                 }
             }
             if ((e = fm1_enc_take(ENC_KNOB2)) != 0) {
+                int32_t lg = (int32_t)(set.pipe[fp_idx].legato & 1u) + e;
+                uint8_t nlg = (uint8_t)(lg <= 0 ? 0u : 1u);
+                for (uint32_t v = 0u; v < NVOICES; v++) {
+                    if ((emask >> v) & 1u) set.pipe[v].legato = nlg;
+                }
+                pipe_tweaked_mask |= emask;
+                app->dirty = 1u; app->t_change = now; app->ui_dirty = 1u;
+            }
+            if ((e = fm1_enc_take(ENC_KNOB3)) != 0) {
                 fm1_irq_off();
                 for (uint32_t v = 0u; v < NVOICES; v++) {
                     if ((emask >> v) & 1u) {
@@ -246,7 +262,7 @@ static void handle_panel_encoders(AeroAppState *app, uint32_t now,
                 fm1_irq_on();
                 param_mask |= emask; app->dirty = 1u; app->t_change = now; app->ui_dirty = 1u;
             }
-            if ((e = fm1_enc_take(ENC_KNOB3)) != 0) {
+            if ((e = fm1_enc_take(ENC_KNOB4)) != 0) {
                 fm1_irq_off();
                 for (uint32_t v = 0u; v < NVOICES; v++) {
                     if ((emask >> v) & 1u) {
@@ -258,23 +274,6 @@ static void handle_panel_encoders(AeroAppState *app, uint32_t now,
                 }
                 fm1_irq_on();
                 param_mask |= emask; app->dirty = 1u; app->t_change = now; app->ui_dirty = 1u;
-            }
-            if ((e = fm1_enc_take(ENC_KNOB4)) != 0) {
-                fm1_irq_off();
-                if (e > 0) {
-                    set.pipe[1] = set.pipe[0];
-                    param_mask |= 0x02u;
-                    ui_geom_dirty |= 0x02u;
-                    ui_notice = "COPIED PIPE 1 -> PIPE 2";
-                } else {
-                    set.pipe[0] = set.pipe[1];
-                    param_mask |= 0x01u;
-                    ui_geom_dirty |= 0x01u;
-                    ui_notice = "COPIED PIPE 2 -> PIPE 1";
-                }
-                fm1_irq_on();
-                ui_notice_until = now + 1500u;
-                app->dirty = 1u; app->t_change = now; app->ui_dirty = 1u;
             }
         }
     } else if (page == PAGE_ENV) {
@@ -441,7 +440,7 @@ static void handle_panel_encoders(AeroAppState *app, uint32_t now,
                 }
                 param_mask |= emask; app->dirty = 1u; app->t_change = now; app->ui_dirty = 1u;
             }
-        } else {
+        } else if (phys_subpage == 1u) {
             if ((e = fm1_enc_take(ENC_KNOB1)) != 0) {
                 for (uint32_t v = 0u; v < NVOICES; v++) {
                     if ((emask >> v) & 1u) set.pipe[v].wall_loss = clampf_ui(set.pipe[v].wall_loss + (float)e * 0.02f, 0.0f, 1.0f);
@@ -465,6 +464,41 @@ static void handle_panel_encoders(AeroAppState *app, uint32_t now,
                     if ((emask >> v) & 1u) set.pipe[v].air_temp_c = clampf_ui(set.pipe[v].air_temp_c + (float)e * 1.0f, -10.0f, 50.0f);
                 }
                 param_mask |= emask; app->dirty = 1u; app->t_change = now; app->ui_dirty = 1u;
+            }
+        } else {
+            if ((e = fm1_enc_take(ENC_KNOB1)) != 0) {
+                for (uint32_t v = 0u; v < NVOICES; v++) {
+                    if ((emask >> v) & 1u) set.pipe[v].rad_mix = clampf_ui(set.pipe[v].rad_mix + (float)e * 0.04f, 0.0f, 1.0f);
+                }
+                param_mask |= emask; app->dirty = 1u; app->t_change = now; app->ui_dirty = 1u;
+            }
+            if ((e = fm1_enc_take(ENC_KNOB2)) != 0) {
+                int32_t stp = (int32_t)set.stereo_pct + e * 5;
+                set.stereo_pct = (uint8_t)(stp < 0 ? 0 : stp > 150 ? 150 : stp);
+                param_mask |= 0x03u; app->dirty = 1u; app->t_change = now; app->ui_dirty = 1u;
+            }
+            if ((e = fm1_enc_take(ENC_KNOB3)) != 0) {
+                for (uint32_t v = 0u; v < NVOICES; v++) {
+                    if ((emask >> v) & 1u) {
+                        int32_t wv = (int32_t)set.pipe[v].breath_warmth_pct + e * 5;
+                        set.pipe[v].breath_warmth_pct = (uint8_t)(wv < 0 ? 0 : wv > 100 ? 100 : wv);
+                    }
+                }
+                param_mask |= emask; app->dirty = 1u; app->t_change = now; app->ui_dirty = 1u;
+            }
+            if ((e = fm1_enc_take(ENC_KNOB4)) != 0) {
+                fm1_irq_off();
+                for (uint32_t v = 0u; v < NVOICES; v++) {
+                    if ((emask >> v) & 1u) {
+                        uint8_t ref = set.pipe[v].ref_preset < PRESET_USER ? set.pipe[v].ref_preset : 0u;
+                        reset_pipe_fx(&set.pipe[v], ref);
+                    }
+                }
+                set.stereo_pct = 100u;
+                fm1_irq_on();
+                ui_notice = "FX RESET TO PRESET";
+                ui_notice_until = now + 1500u;
+                param_mask |= 0x03u; app->dirty = 1u; app->t_change = now; app->ui_dirty = 1u;
             }
         }
     } else if (page == PAGE_ARP) {
@@ -701,24 +735,64 @@ static void handle_panel_encoders(AeroAppState *app, uint32_t now,
             }
         }
     } else {
-        if ((e = fm1_enc_take(ENC_KNOB1)) != 0) {
-            int32_t c = (int32_t)set.ch + e;
-            set.ch = (uint8_t)(c < 0 ? 0 : c > 16 ? 16 : c);
-            app->dirty = 1u; app->t_change = now; app->ui_dirty = 1u;
+        if (glo_subpage == 0u) {
+            if ((e = fm1_enc_take(ENC_KNOB1)) != 0) {
+                int32_t c = (int32_t)set.ch + e;
+                set.ch = (uint8_t)(c < 0 ? 0 : c > 16 ? 16 : c);
+                app->dirty = 1u; app->t_change = now; app->ui_dirty = 1u;
+            }
+            if ((e = fm1_enc_take(ENC_KNOB2)) != 0) {
+                int32_t bm = (int32_t)set.breath_mode + e;
+                if (bm < 0) bm = 0;
+                if (bm > (int32_t)BREATH_FIXED) bm = (int32_t)BREATH_FIXED;
+                set.breath_mode = (uint8_t)bm;
+                app->dirty = 1u; app->t_change = now; app->ui_dirty = 1u;
+            }
+            if ((e = fm1_enc_take(ENC_KNOB3)) != 0) {
+                int32_t v = (int32_t)set.vib_pct + e * 5;
+                set.vib_pct = (uint8_t)(v < 0 ? 0 : v > 100 ? 100 : v);
+                app->dirty = 1u; app->t_change = now; app->ui_dirty = 1u;
+            }
+            (void)fm1_enc_take(ENC_KNOB4);
+        } else {
+            if ((e = fm1_enc_take(ENC_KNOB1)) != 0) {
+                for (uint32_t v = 0u; v < NVOICES; v++) {
+                    if ((emask >> v) & 1u) {
+                        int32_t vs = (int32_t)set.pipe[v].vel_sens + e * 5;
+                        set.pipe[v].vel_sens = (uint8_t)(vs < 0 ? 0 : vs > 100 ? 100 : vs);
+                    }
+                }
+                param_mask |= emask; app->dirty = 1u; app->t_change = now; app->ui_dirty = 1u;
+            }
+            if ((e = fm1_enc_take(ENC_KNOB2)) != 0) {
+                int32_t nt = ((int32_t)set.edit_target + e) % 3;
+                if (nt < 0) nt += 3;
+                fm1_irq_off();
+                set.edit_target = (uint8_t)nt;
+                if (nt == EDIT_PIPE1) lead_voice = 0u;
+                else if (nt == EDIT_PIPE2) lead_voice = 1u;
+                fm1_irq_on();
+                app->dirty = 1u; app->t_change = now; app->ui_dirty = 1u;
+            }
+            if ((e = fm1_enc_take(ENC_KNOB3)) != 0) {
+                fm1_irq_off();
+                if (e > 0) {
+                    set.pipe[1] = set.pipe[0];
+                    param_mask |= 0x02u;
+                    ui_geom_dirty |= 0x02u;
+                    ui_notice = "COPIED PIPE 1 -> PIPE 2";
+                } else {
+                    set.pipe[0] = set.pipe[1];
+                    param_mask |= 0x01u;
+                    ui_geom_dirty |= 0x01u;
+                    ui_notice = "COPIED PIPE 2 -> PIPE 1";
+                }
+                fm1_irq_on();
+                ui_notice_until = now + 1500u;
+                app->dirty = 1u; app->t_change = now; app->ui_dirty = 1u;
+            }
+            (void)fm1_enc_take(ENC_KNOB4);
         }
-        if ((e = fm1_enc_take(ENC_KNOB2)) != 0) {
-            int32_t bm = (int32_t)set.breath_mode + e;
-            if (bm < 0) bm = 0;
-            if (bm > (int32_t)BREATH_FIXED) bm = (int32_t)BREATH_FIXED;
-            set.breath_mode = (uint8_t)bm;
-            app->dirty = 1u; app->t_change = now; app->ui_dirty = 1u;
-        }
-        if ((e = fm1_enc_take(ENC_KNOB3)) != 0) {
-            int32_t v = (int32_t)set.vib_pct + e * 5;
-            set.vib_pct = (uint8_t)(v < 0 ? 0 : v > 100 ? 100 : v);
-            app->dirty = 1u; app->t_change = now; app->ui_dirty = 1u;
-        }
-        (void)fm1_enc_take(ENC_KNOB4);
     }
 
     *out_param_mask       = param_mask;

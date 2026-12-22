@@ -11,18 +11,19 @@
 ## Features
 
 - **SI 2-Port Physical Modeling Engine (`src/`):**
-  - Uncheated Strouhal / Bickley shear-layer air-jet excitation with Kelvin-Helmholtz receptivity and edge-coupled turbulence.
-  - `2x`-oversampled (`88.2 kHz`) Wave Digital Filter (WDF) 2-port bore waveguide (`Port 1` voicing window + `Port 2` tonehole/body opening) with Kirchhoff viscothermal boundary-layer losses and exact Newton-solved passive acoustic calibration (`aero_dsp_solver.c`, `aerofmone_dsp.c`).
-  - Continuously spans closed globular Helmholtz vessels (ocarinas, gourd vessels), stopped quarter-wave pipes (panpipes, gemshorns), and open half-wave flutes (recorders, concert flutes, shakuhachis, tin whistles) with natural overblowing into higher registers.
-  - **4-Mode TPT SVF Vibro-Acoustic Shell Formants:** 9 physical body materials (`RIGID`, `CLAY`, `CERAMIC`, `BAMBOO`, `BOXWOOD`, `GOURD`, `BRASS`, `SILVER`, `GLASS`) with thin-wall compliance and passive bore-wall yielding.
+  - Jet-drive air-jet excitation (Verge / Auvray: the bore is driven by the time derivative of the jet flux entering the pipe) with unsteady windway dynamics, convection-delayed jet amplification and receptivity (with roll-up saturation and a spread of convection speeds), $C^3$-continuous Bickley flux splitting, closed-cavity zero-DC self-centering, and Curle dipole turbulence.
+  - Native `44.1 / 48 kHz` (`1x`, `-48 dB/oct` naturally band-limited) **4-section Kelly–Lochbaum tapered waveguide** (equal-length sections with per-section fractional delay on stepped bores) (`Port 1` Foster WDF voicing window + headjoint cork cavity, `Port 2` 3-port WDF shunt tonehole + Benade lattice stub / Foster end port) with 2-pole diffusive Kirchhoff dispersion, Coltman breath thermodynamics, inter-port time-of-flight stereo radiation, and zero-`libm` hardware-FPU Secant root calibration (`aero_dsp_solver.c`, `aerofmone_dsp.c`).
+  - Continuously spans closed globular Helmholtz vessels (ocarinas, gourd vessels, narrow-necked glass bottles), stopped quarter-wave pipes (panpipes, gedackts), closed-tip conical horns (gemshorns), and open half-wave flutes (recorders, concert flutes, bansuris, shakuhachis, tin whistles) with natural overblowing into higher registers.
+  - **4-Mode TPT SVF Vibro-Acoustic Shell Formants:** 9 physical body materials (`RIGID`, `CLAY`, `CERAMIC`, `BAMBOO`, `BOXWOOD`, `GOURD`, `BRASS`, `SILVER`, `GLASS`) with thin-wall compliance and SI shunt bore-wall admittance.
 - **True 2-Voice Duophony (`DUO`, `LAYER`, `MONO`):**
   - Independent `Pipe 1` and `Pipe 2` patches, 18 presets (17 acoustic aerophone models + per-pipe `USER` slot), and live `[1+2]` / `[>1]` / `[>2]` editing.
+  - Both voices together cost `~2,000–2,350 µs` of the `5,805 µs` audio budget on real `AC791N` silicon (`< 40%`).
 - **Dual Modulation & Envelopes:**
-  - Per-pipe Breath Pressure ADSR, LFO with Delay + dedicated LFO ADSR, waveform morphing (`SINE`, `TRI`, `SAW`, `SQR`, `RND`), and dual modulation routing across 21 physical, formant, pitch, and LFO self/cross-modulation destinations.
+  - Per-pipe Breath Pressure ADSR, LFO with Delay + dedicated LFO ADSR, waveform morphing (`SINE`, `TRI`, `SAW`, `SQR`, `RND`), and dual modulation routing across 24 physical, topology, formant, pitch, and LFO self/cross-modulation destinations.
 - **Arpeggiator & 2-Voice 128-Step Sequencer:**
   - Independent Lead (`Pipe 1`) and Bass (`Pipe 2`) tracks, per-step velocity/gate/probability/tie, 16 parameter locks, MIDI clock sync, USB Audio + USB/TRS MIDI, and `Scene A` / `Scene B` snapshot slots in SPI NOR Flash.
 - **Real-Time Isometric 3D UI (`240x240`):**
-  - Live 3D cutaway bore/windway/voicing visualizer, real-time sub-sample pitch detector (`Hz`), modal formant bars, ADSR/LFO scopes, and FM-1 Mirror support.
+  - Live 3D cutaway bore/windway/voicing visualizer, longitudinal `BORE TOPOLOGY` and `ROOM RADIATION` scopes, real-time sub-sample pitch detector (`Hz`), modal formant bars, ADSR/LFO scopes, and FM-1 Mirror support.
 
 ## Documentation
 
@@ -35,6 +36,8 @@ Detailed multi-page technical documentation covering the acoustic math, bare-met
 - **[04 — Isometric 3D UI & Hardware Ergonomics](docs/04-ui-and-interaction-design.md)**
 - **[05 — Build Pipeline, Simulator, Testing & Profiling](docs/05-build-testing-and-profiling.md)**
 - **[06 — Design Decisions, Bugs Solved & Lessons Learned](docs/06-design-decisions-and-lessons.md)**
+
+The passive resonator is cross-checked against [Openwind](https://openwind.inria.fr/) and the self-oscillation against published recorder measurements and simulations; results and open items are in [02 — Cross-Reference Against Prior Aerophone Simulations](docs/02-physical-modeling-dsp.md#cross-reference-against-prior-aerophone-simulations).
 
 ## Repository Layout
 

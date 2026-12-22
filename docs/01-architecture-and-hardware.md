@@ -17,9 +17,10 @@ The `AC791N` integrates JieLi's proprietary 32-bit **`pi32v2` (`r3`)** core cloc
 
 | Operation | Hardware Support on `pi32v2` (`-mcpu=r3 -mfprev1`) | Execution Cost & Architectural Impact |
 | :--- | :--- | :--- |
-| **`float` `+`, `-`, `*`** | Native single-cycle pipelined FPU instructions | Fast; ideal for `88.2 kHz` WDF scattering, IIR shelves, and TPT SVFs. |
-| **`float` `/`** | Native hardware `fdiv` | Multi-cycle (~14–18 cycles); acceptable at `44.1 kHz`, avoided inside `88.2 kHz` inner loops where reciprocals suffice. |
-| **`float` `sqrtf()`** | **No hardware `fsqrt` instruction** | Calling `libm` `__ieee754_sqrtf` executes a ~190-cycle integer bit-restoring loop. Replaced by inline `aero_sqrtf_nr()` (`0x5F375A86` + 2 Newton-Raphson `fmul` steps, ~12 cycles). |
+| **`float` `+`, `-`, `*`** | Native single-cycle pipelined FPU instructions | Fast; ideal for native `44.1 kHz` WDF scattering, IIR shelves, and TPT SVFs. |
+| **`float` `/`** | Native hardware `fdiv` | Multi-cycle (~14–18 cycles); limited to `2` orifice denominators per `44.1 kHz` sample (`Port 1` & open `Port 2`), with precomputed reciprocals everywhere else. |
+| **`float` `sqrtf()`** | **No hardware `fsqrt` instruction** | Calling `libm` `__ieee754_sqrtf` executes a ~190-cycle integer bit-restoring loop. Replaced by inline `aero_sqrtf_1nr()` / `aero_sqrtf_nr()` (`0x5F375A86` + 1 or 2 Newton-Raphson `fmul` steps, ~7–12 cycles). |
+| **Transcendentals (`sinf`, `atan2f`, `expf`, `powf`)** | **No hardware trig/exp instructions** | `fdlibm` functions unpack `float` into software integer mantissas (~3,000–6,000 cycles/call). Replaced across the entire solver with pure IEEE-754 hardware-FPU minimax approximations (`aero_atan2f`, `aero_sincosf_halfpi`, `aero_tanf_pos`, `aero_exp2f`, `aero_log2f_pos`), saving `-7.6 KiB` XIP Flash and cutting target solves by `>10x`. |
 | **`double` (64-bit FP)** | **Software emulation only** (`libcompiler-rt`) | Tens to hundreds of cycles per op; strictly forbidden (`f` suffix enforced on every literal). |
 | **64-bit integer `/` or `%`** | **Missing `__udivdi3` in bare-metal link** | Causes link failure; all phase/clock arithmetic uses 32-bit shifts or 32-bit division. |
 | **Divide-by-zero** | **Hardware trap disabled** | Returns garbage without faulting because Clang may hoist divisions above guards; every divisor is explicitly clamped away from zero. |
@@ -37,15 +38,15 @@ All application code executes **in-place (XIP)** over a single quad-SPI NOR Flas
 flowchart LR
     subgraph NOR["External SPI NOR Flash (XIP Mapped at 0x02000120)"]
         SPL["SPL + Boot Headers"]
-        XIP_TEXT[".text + .rodata: 146,368 B / 581,564 B"]
+        XIP_TEXT[".text + .rodata: 155,788 B / 581,564 B"]
         STAGE["OTA Staging + Wear-Leveled Store + Scene A/B"]
     end
 
     subgraph SRAM["On-Chip Internal SRAM (0x01C00000 .. 0x01C7FFFF)"]
         DBG["0x01C07F00: Boot/Crash Status"]
         RAM_TEXT[".ram_text: 916 insns (Flash XIP-off driver)"]
-        DATA_BSS[".data + .bss: 38,944 B / 98,304 B\n(App state, UI canvas, USB/MIDI rings)"]
-        POOL[".pool: 91,944 B / 344,064 B\n(AeroVoice voices[2] delay lines & WDF state)"]
+        DATA_BSS[".data + .bss: 38,880 B / 98,304 B\n(App state, USB/MIDI rings, groove state)"]
+        POOL[".pool: 78,856 B / 344,064 B\n(AeroVoice voices[2] = 20.8 KiB + 56.25 KiB LCD canvas)"]
         VEC["0x01C7FE00: Hardware IRQ Vector Table"]
     end
 
@@ -55,13 +56,14 @@ flowchart LR
 
 ### Why `voices[2]` Lives in `.pool`
 
-Each `AeroVoice` instance (`src/aerofmone_dsp.h`) embeds three power-of-two circular delay lines in IEEE-754 `float32` so waveguide indexing compiles to a single bitwise mask (`& AERO_HALF_BUF_MASK` / `& AERO_JET_BUF_MASK`) with zero pointer indirection:
+Each `AeroVoice` instance (`src/aerofmone_dsp.h`, `10,628 B` per voice at native `1x` rate) embeds power-of-two circular delay lines in IEEE-754 `float32` so waveguide indexing compiles to a single bitwise mask (`& AERO_SEG_BUF_MASK` / `& AERO_JET_BUF_MASK`) with zero pointer indirection:
 
-- `fwd_buf[1024]` (`4,096 B`) — Forward bore pressure wave ($x = 0 \to L$)
-- `rev_buf[1024]` (`4,096 B`) — Reverse bore pressure wave ($x = L \to 0$)
-- `jet_buf[2048]` (`8,192 B`) — Convective Strouhal jet shear-layer velocity line
+- `seg_fwd[4][128]` + `seg_rev[4][128]` (`4,096 B`) — 4-section forward & reverse Kelly–Lochbaum bore waves ($x = 0 \leftrightarrow L$)
+- `stub_fwd[128]` + `stub_rev[128]` (`1,024 B`) — Downstream open-tonehole lattice stub ($x > L$)
+- `cork_buf[32]` (`128 B`) + `tof_buf[64]` (`256 B`) — Upstream headjoint cork cavity & stereo time-of-flight delay
+- `jet_buf[1024]` (`4,096 B`) — Convective Strouhal jet shear-layer velocity line
 
-Two `AeroVoice` structs plus telemetry and filter states total **`~34.5 KiB`** (alongside the shared `CV_MAX = 240 * 120 * 2 = 57,600 B` 16-bit RGB565 scanline canvas in `.pool`). Placing `voices[2]` in `.pool` (`__attribute__((section(".pool")))` in `fm1/firmware/src/aero_types.h`) keeps core `.data + .bss` at a lean `38,944 B` (`39.6%` of the `96 KiB` limit) while leaving over `250 KiB` of `.pool` headroom free.
+Two `AeroVoice` structs total **`21,256 B` (`20.8 KiB`)** alongside the shared `CV_MAX = 240 * 120 * 2 = 57,600 B` 16-bit RGB565 scanline canvas in `.pool` (`78,856 B` total = `22.9%` of `.pool`). Placing `voices[2]` in `.pool` (`__attribute__((section(".pool")))` in `fm1/firmware/src/aero_types.h`) keeps core `.data + .bss` at a lean `38,880 B` (`39.6%` of the `96 KiB` limit) while leaving over `265 KiB` of `.pool` headroom free—and halves `aero_voice_reset()` buffer-clear time (accelerated further by 32-bit 4x-unrolled word `memset`/`memcpy` in `fm1/firmware/src/libc.c`).
 
 ---
 
@@ -71,11 +73,11 @@ To preserve developer ergonomics without sacrificing bare-metal optimization or 
 
 ```text
 aerofmone/
-├── src/                              # Portable freestanding C99 SI DSP library (separate .o units)
+├── src/                              # Portable freestanding C99 SI DSP library (separate .o units, zero libm)
 │   ├── aerofmone_dsp.h               # Public API: AeroParams, AeroTargets, AeroTelemetry, AeroVoice
-│   ├── aero_dsp_internal.h           # SI constants, NaN bit-checks, aero_sqrtf_nr, aero_fast_tanhf, PRNG
-│   ├── aero_dsp_solver.c             # Geometry impedances, 2-port Newton solver, 9 shell materials
-│   └── aerofmone_dsp.c               # 88.2 kHz 2x WDF inner loop, Hermite jump xfade, 44.1 kHz SVF & pitch
+│   ├── aero_dsp_internal.h           # SI constants, NaN bit-checks, hardware-FPU fast math (sqrt/atan2/sincos/exp2), PRNG
+│   ├── aero_dsp_solver.c             # 4-section + cork + lattice impedances, unwrapped Secant solver, 9 shell materials
+│   └── aerofmone_dsp.c               # Native 44.1 kHz 4-section WDF + C3 Bickley jet loop, Hermite xfade, TOF & shell SVF
 │
 ├── fm1/firmware/
 │   ├── crt0.S                        # SPL entry stub (`goto +4; rts`), stack setup, C runtime handoff
@@ -90,19 +92,19 @@ aerofmone/
 │   └── src/                          # Firmware application compiled as a single -Os Unity TU
 │       ├── aerofmone.c               # Top-level entry, app_main() poll loop, dirty-hash UI scheduler
 │       ├── platform.c                # Hardware init, USB UAC/MIDI, UART MIDI, crash screen, bootguard
-│       ├── aero_types.h              # 18 presets, 21 mod destinations, patch/settings/slot structs
-│       ├── aero_migrate.h            # Lossless binary Flash migration (Settings v4..v16 -> v17, Scenes v1..v3 -> v4)
-│       ├── aero_storage.h            # Preset loader, Scene A/B snapshots, 3-half-buffer DMA flash mute
+│       ├── libc.c                    # Freestanding 32-bit 4x-unrolled word memcpy / memset / memcmp
+│       ├── aero_types.h              # 18 presets, 24 mod destinations, patch/settings/slot structs
+│       ├── aero_storage.h            # Schema-versioned Flash persistence, Scene A/B snapshots, 3-half-buffer DMA flash mute
 │       ├── aero_groove*.h            # Pattern data, Arpeggiator, 2-Voice 128-step Sequencer & MIDI clock PLL
-│       ├── aero_synth.h              # Duophonic allocator, MIDI hooks, 32-frame mod loop, app_audio() ISR
-│       ├── aero_ui_*.h               # 3D isometric bore renderer, scopes, header/strip, 4-knob bar, splash
+│       ├── aero_synth.h              # Duophonic allocator, MIDI hooks, 64-frame mod loop, app_audio() ISR
+│       ├── aero_ui_*.h               # 3D isometric bore renderer, topology/radiation/mod scopes, 4-knob bar, splash
 │       └── aero_input_*.h            # Button state machine, multi-button combos, non-linear encoder laws
 ```
 
 ### Why Separate DSP Objects + Unity Firmware TU at `-Os`?
 
 1. **Strict Portability of `src/`:** `src/aero_dsp_solver.c` and `src/aerofmone_dsp.c` have **zero hardware dependencies**. The exact same C files link into standalone offline command-line acoustic test benches (`src/test_wav.c`), the macOS/Linux host simulator (`fm1/tests/run_host.sh`), and the `pi32v2` firmware ELF.
-2. **Whole-Program Inlining Across `aero_*.h`:** During development, `aerofmone.c` grew past several thousand lines and was refactored into 13 focused `aero_*.h` modules (`types`, `migrate`, `storage`, `groove_data`, `groove_arp`, `groove`, `synth`, `ui_bore`, `ui_mod`, `ui_pages`, `ui_knobs`, `ui_splash`, `input_btns`, `input_enc`). Including them into a single unity translation unit (`aerofmone.c`) lets `pi32v2-clang` inline `static` helpers across UI, groove, and synth layers and dead-strip unused functions via `-ffunction-sections --gc-sections`.
+2. **Whole-Program Inlining Across `aero_*.h`:** During development, `aerofmone.c` grew past several thousand lines and was refactored into focused `aero_*.h` modules (`types`, `storage`, `groove_data`, `groove_arp`, `groove`, `synth`, `ui_bore`, `ui_mod`, `ui_pages`, `ui_knobs`, `ui_splash`, `input_btns`, `input_enc`). Including them into a single unity translation unit (`aerofmone.c`) lets `pi32v2-clang` inline `static` helpers across UI, groove, and synth layers and dead-strip unused functions via `-ffunction-sections --gc-sections`.
 3. **Why `-Os` Instead of `-O2`:** On real FM-1 hardware, compiling the unity TU containing `usb.c` with `-O2` reorders SIE endpoint polling tight enough to trigger **USB-MIDI IN babble** on the Full-Speed controller (`fm1/tools/build.py:46`). Keeping `-Os` guarantees rock-solid USB Audio + USB-MIDI enumeration while reducing XIP instruction cache misses on the SPI NOR bus.
 
 ---
@@ -122,7 +124,7 @@ sequenceDiagram
     end
 
     loop Every 256 Stereo Frames (44.1 kHz = 5,805 us)
-        ALNK->>ALNK: Run 8 x 32-frame chunks: audio_step_control(32) + 2x AeroVoice DSP
+        ALNK->>ALNK: Run 4 x 64-frame chunks: audio_step_control(64) + 2x AeroVoice DSP (16-frame sub-blocks)
         ALNK->>ALNK: Stereo bus limiter + metronome click + flash_fade_q15 -> DMA free half
         ALNK-->>MAIN: Publish telemetry, last_audio_us, SPSC MIDI-out ring
     end

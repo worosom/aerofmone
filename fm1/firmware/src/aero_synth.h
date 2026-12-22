@@ -345,7 +345,7 @@ static void on_midi_cc(uint8_t cc, uint8_t val) {
     if (cc == 2u || cc == 11u) {
         /* CC2 Breath Control / CC11 Expression -> 0..1600 Pa with fine low-pressure curve */
         float u = (float)val * (1.0f / 127.0f);
-        cc2_pa = 1600.0f * (0.08f * u + 0.92f * u * u);
+        cc2_pa = 8000.0f * (0.08f * u + 0.92f * u * u);   /* x5 with the jet-drive operating point (see AERO_PA_MAX) */
     } else if (cc == 74u) {
         /* MPE / Timbre -> physical tonehole / body opening [0.00 .. 1.00] on focused pipe(s) */
         uint8_t mask = pipe_edit_mask();
@@ -687,10 +687,14 @@ static void audio_step_control(uint32_t nframes) {
         float eff_formant  = pp->formant_scale;
         float eff_body_q   = pp->body_q_scale;
         float eff_body_mix = (float)pp->body_mix_pct * 0.01f;
+        float eff_taper    = (pp->bore_taper > 0.05f) ? pp->bore_taper : 1.00f;
+        float eff_lattice  = (float)pp->hole_lattice_pct * 0.01f;
+        float eff_embouch  = (float)pp->embouchure_pct * 0.01f;
+        float eff_warmth   = (float)pp->breath_warmth_pct * 0.01f;
 
         if (eff_lock < GRV_LOCK_COUNT && (eff_lkv == 0u || eff_lkv == (uint8_t)(v + 1u))) {
             if (eff_lock == GRV_LOCK_OPENING)        eff_aperture = lock_u;
-            else if (eff_lock == GRV_LOCK_WINDOW)    eff_window   = 3.0f + 9.0f * lock_u;
+            else if (eff_lock == GRV_LOCK_WINDOW)    eff_window   = ref_p->window_mm * (WINDOW_FACTOR_MIN + (WINDOW_FACTOR_MAX - WINDOW_FACTOR_MIN) * lock_u);
             else if (eff_lock == GRV_LOCK_DAMPING)   eff_loss     = lock_u;
             else if (eff_lock == GRV_LOCK_VOICING)   eff_offset   = -2.50f + 5.00f * lock_u;
             else if (eff_lock == GRV_LOCK_DRIVE)     eff_drive    = 12.0f * lock_u * lock_u;
@@ -701,6 +705,9 @@ static void audio_step_control(uint32_t nframes) {
             else if (eff_lock == GRV_LOCK_BORE_D)    eff_bore_d   = 0.50f + 2.10f * lock_u;
             else if (eff_lock == GRV_LOCK_FORMANT)   eff_formant  = 0.40f + 2.10f * lock_u;
             else if (eff_lock == GRV_LOCK_BODY_MIX)  eff_body_mix = 1.50f * lock_u;
+            else if (eff_lock == GRV_LOCK_TAPER)     eff_taper    = 0.25f + 1.95f * lock_u;
+            else if (eff_lock == GRV_LOCK_TONEHOLE)  eff_lattice  = lock_u;
+            else if (eff_lock == GRV_LOCK_EMBOUCH)   eff_embouch  = lock_u;
         }
 
         float press_mod     = ((ld == MOD_DEST_OFF || mod_dest_is_lfo(ld)) && mw_depth > 0.0f) ? (mw_depth * lv) : 0.0f;
@@ -712,7 +719,8 @@ static void audio_step_control(uint32_t nframes) {
             if (dst == MOD_DEST_OFF || (sig > -1.0e-5f && sig < 1.0e-5f)) continue;
             if (dst == MOD_DEST_PRESSURE)      press_mod   += sig;
             else if (dst == MOD_DEST_OPENING)  ap_mod      += sig;
-            else if (dst == MOD_DEST_WINDOW)   eff_window   = clampf_ui(eff_window + sig * 4.5f, 3.0f, 12.0f);
+            else if (dst == MOD_DEST_WINDOW)   eff_window   = clampf_ui(eff_window * ((sig >= 0.0f) ? (1.0f + sig) : (1.0f / (1.0f - sig))),
+                                                                     WINDOW_FACTOR_MIN * ref_p->window_mm, WINDOW_FACTOR_MAX * ref_p->window_mm);   /* x0.5..x2 at full depth */
             else if (dst == MOD_DEST_BORE_D)   eff_bore_d   = clampf_ui(eff_bore_d + sig * 1.00f, 0.50f, 2.60f);
             else if (dst == MOD_DEST_VOICING)  eff_offset   = clampf_ui(eff_offset + sig * 1.80f, -2.50f, 2.50f);
             else if (dst == MOD_DEST_PITCH)    pitch_mod_s += (int32_t)(sig * (12.0f * 4096.0f));
@@ -727,6 +735,9 @@ static void audio_step_control(uint32_t nframes) {
             else if (dst == MOD_DEST_KH_GAIN)  eff_kh       = clampf_ui(eff_kh + sig * 1.10f, 0.35f, 2.50f);
             else if (dst == MOD_DEST_DAMPING)  eff_loss     = clampf_ui(eff_loss + sig * 0.75f, 0.0f, 1.0f);
             else if (dst == MOD_DEST_JET_CONV) eff_vc       = clampf_ui(eff_vc + sig * 0.18f, 0.22f, 0.58f);
+            else if (dst == MOD_DEST_TAPER)    eff_taper    = clampf_ui(eff_taper + sig * 0.85f, 0.25f, 2.20f);
+            else if (dst == MOD_DEST_TONEHOLE) eff_lattice  = clampf_ui(eff_lattice + sig * 0.85f, 0.0f, 1.0f);
+            else if (dst == MOD_DEST_EMBOUCH)  eff_embouch  = clampf_ui(eff_embouch + sig * 0.85f, 0.0f, 1.0f);
         }
         if (ap_mod != 0.0f) {
             float abs_ap = (ap_mod < 0.0f) ? -ap_mod : ap_mod;
@@ -744,7 +755,7 @@ static void audio_step_control(uint32_t nframes) {
 
         float base_drive_pa;
         if (set.breath_mode == BREATH_FIXED) {
-            base_drive_pa = clampf_ui(eff_drive * 100.0f, 0.0f, 1800.0f);
+            base_drive_pa = clampf_ui(eff_drive * 500.0f, 0.0f, AERO_PA_MAX);
         } else {
             uint8_t ap_mod_on = ((ld == MOD_DEST_OPENING && sig_lfo != 0.0f) ||
                                  (ed == MOD_DEST_OPENING && mod_env != 0.0f)) ? 1u : 0u;
@@ -752,35 +763,48 @@ static void audio_step_control(uint32_t nframes) {
             if (d_ap < 0.0f) d_ap = -d_ap;
             float ap_tol = 0.002f + 0.015f * eff_aperture;
             uint8_t ap_chg = ap_mod_on ? (ctrl_div_due && d_ap > ap_tol) : (d_ap > 1.0e-5f);
-            if (((geom_mask >> v) & 1u) || ap_chg || eff_note != s->prev_finger_note || ref_idx != s->prev_finger_preset) {
+            float d_ref_ap = eff_aperture - ref_p->aperture;
+            if (d_ref_ap < 0.0f) d_ref_ap = -d_ref_ap;
+            if (d_ref_ap <= 1.0e-5f) {
+                s->finger_ratio       = 1.0f;
+                s->prev_finger_ap     = eff_aperture;
+                s->prev_finger_note   = eff_note;
+                s->prev_finger_preset = ref_idx;
+            } else if (((geom_mask >> v) & 1u) || ap_chg || eff_note != s->prev_finger_note || ref_idx != s->prev_finger_preset) {
                 AeroParams fp;
+                aero_params_default(&fp);
                 fp.target_freq_hz = MIDI_FREQ_HZ[eff_note];
                 fp.aperture_ratio = eff_aperture;
+                fp.neck_ratio     = (ref_idx == 16u) ? 0.42f : 0.0f;
                 fp.ref_aperture   = ref_p->aperture;
                 fp.ref_window_mm  = ref_p->window_mm;
                 fp.ref_wall_mm    = ref_p->wall_thick_mm;
                 fp.ref_bore_scale = ref_p->bore_scale;
                 fp.ref_offset     = ref_p->labium_offset;
+                fp.ref_taper      = ref_p->bore_taper;
+                fp.ref_lattice    = (float)ref_p->hole_lattice_pct * 0.01f;
+                fp.ref_embouchure = (float)ref_p->embouchure_pct * 0.01f;
+                fp.ref_vortex     = ref_p->vortex_scale;
                 s->finger_ratio       = aero_fingering_ratio(&fp, voices[v].fs_os);
                 s->prev_finger_ap     = eff_aperture;
                 s->prev_finger_note   = eff_note;
                 s->prev_finger_preset = ref_idx;
             }
-            float vj_nom  = (note_hz * s->finger_ratio * (ref_p->window_mm * 0.001f)) / 0.245f;
-            base_drive_pa = clampf_ui(0.602f * vj_nom * vj_nom * eff_drive, 0.0f, 1800.0f);
+            float vj_nom  = (note_hz * s->finger_ratio * (ref_p->window_mm * aero_window_scale(note_hz) * 0.001f)) / AERO_ST_NOM; /* jet-drive operating point, family-scaled window */
+            base_drive_pa = clampf_ui(0.602f * vj_nom * vj_nom * eff_drive, 0.0f, AERO_PA_MAX);
         }
 
         float sens      = (float)pp->vel_sens * 0.01f;
         float vnorm     = (float)s->vel * (1.0f / 127.0f);
         float vel_scale = s->hold ? 1.0f : ((1.0f - 0.80f * sens) + (0.80f * sens) * vnorm);
-        float peak_pa   = clampf_ui(base_drive_pa * vel_scale, 0.0f, 1800.0f);
-        s->env_pa       = clampf_ui(s->env_lvl * peak_pa, 0.0f, 1800.0f);
+        float peak_pa   = clampf_ui(base_drive_pa * vel_scale, 0.0f, AERO_PA_MAX);
+        s->env_pa       = clampf_ui(s->env_lvl * peak_pa, 0.0f, AERO_PA_MAX);
 
         float use_cc2 = cc2_for_v ? cc2_pa : 0.0f;
         float base_pa = (set.breath_mode == BREATH_CC2)
                       ? use_cc2
                       : (use_cc2 > s->env_pa ? use_cc2 : s->env_pa);
-        float mod_pa  = clampf_ui(base_pa * (1.0f + press_mod), 0.0f, 1800.0f);
+        float mod_pa  = clampf_ui(base_pa * (1.0f + press_mod), 0.0f, AERO_PA_MAX);
 
         s->params.target_freq_hz = note_hz;
         s->params.aperture_ratio = eff_aperture;
@@ -802,11 +826,20 @@ static void audio_step_control(uint32_t nframes) {
         s->params.formant_scale  = eff_formant;
         s->params.body_q_scale   = eff_body_q;
         s->params.body_mix       = eff_body_mix;
+        s->params.bore_taper     = eff_taper;
+        s->params.hole_lattice   = eff_lattice;
+        s->params.embouchure     = eff_embouch;
+        s->params.breath_warmth  = eff_warmth;
+        s->params.neck_ratio     = (ref_idx == 16u) ? 0.42f : 0.0f;
         s->params.ref_aperture   = ref_p->aperture;
         s->params.ref_window_mm  = ref_p->window_mm;
         s->params.ref_wall_mm    = ref_p->wall_thick_mm;
         s->params.ref_bore_scale = ref_p->bore_scale;
         s->params.ref_offset     = ref_p->labium_offset;
+        s->params.ref_taper      = ref_p->bore_taper;
+        s->params.ref_lattice    = (float)ref_p->hole_lattice_pct * 0.01f;
+        s->params.ref_embouchure = (float)ref_p->embouchure_pct * 0.01f;
+        s->params.ref_vortex     = ref_p->vortex_scale;
 
         s->peak_pa        = peak_pa;
         s->base_pa        = base_pa;
@@ -840,6 +873,7 @@ static void audio_step_control(uint32_t nframes) {
             s->prev_geom_lfo  = cur_geom_lfo;
             s->prev_geom_env  = cur_geom_env;
             aero_voice_compute_targets(&s->params, voices[v].fs_os, &voices[v].targets);
+            voices[v].targets.stereo_sep *= (float)set.stereo_pct * 0.01f;
             if (s->snap_silent) {
                 uint32_t saved_rng = voices[v].rng_state;
                 aero_voice_reset(&voices[v]);
@@ -849,7 +883,7 @@ static void audio_step_control(uint32_t nframes) {
                 s->snap_silent = 0u;
             }
         } else if (s->awake) {
-            voices[v].targets.turb_gain = 0.060f * eff_turb;
+            voices[v].targets.turb_gain = 0.064f * eff_turb; /* same gain as aero_voice_compute_targets */
             voices[v].targets.rad_mix   = eff_rad_mix;
             voices[v].targets.vc_ratio  = eff_vc;
             aero_voice_update_breath_fast(&voices[v], mod_pa);
@@ -865,22 +899,46 @@ static void app_audio(int32_t *out, uint32_t n) {
 #ifndef DINGHY_HOST
     uint32_t t0 = fm1_ticks();
 #endif
-    float buf0[32], buf1[32];
+    /* Hard real-time DMA safety guard (5,805 us budget): only shed if previous block exceeded 5,550 us */
+    if (last_audio_us > 5550u && vslot[0].awake && vslot[1].awake) {
+        uint32_t shed = (vslot[0].hold && !vslot[1].hold) ? 1u
+                      : (vslot[1].hold && !vslot[0].hold) ? 0u
+                      : ((vslot[0].age <= vslot[1].age) ? 0u : 1u);
+        vslot[shed].live_gate = 0u;
+        vslot[shed].seq_gate  = 0u;
+        vslot[shed].hold      = 0u;
+        release_voice_slot(shed);
+    }
+
+    float buf0_l[64], buf0_r[64], buf1_l[64], buf1_r[64];
     float lim_env = bus_lim_env;
     if (is_bad_f32_ui(lim_env) || lim_env < 0.82f) lim_env = 0.82f;
     int32_t vol = cur_vol_q15;
     uint32_t done = 0u;
     while (done < n) {
         uint32_t chunk = n - done;
-        if (chunk > 32u) chunk = 32u;
+        if (chunk > 64u) chunk = 64u;
         audio_step_control(chunk);
 
         uint8_t w0 = vslot[0].awake;
         uint8_t w1 = vslot[1].awake;
+#ifndef DINGHY_HOST
+        /* Intra-block emergency DMA guard (5,805 us budget, FM1_TICKS_PER_US = 24):
+         * only triggers if elapsed time exceeds 5,450 us on the final chunk. */
+        if (w0 && w1 && done >= 192u && (uint32_t)(fm1_ticks() - t0) > (5450u * FM1_TICKS_PER_US)) {
+            uint32_t shed = (vslot[0].hold && !vslot[1].hold) ? 1u
+                          : (vslot[1].hold && !vslot[0].hold) ? 0u
+                          : ((vslot[0].age <= vslot[1].age) ? 0u : 1u);
+            vslot[shed].live_gate = 0u;
+            vslot[shed].seq_gate  = 0u;
+            vslot[shed].hold      = 0u;
+            release_voice_slot(shed);
+        }
+#endif
         if (w0) {
-            aero_voice_process_block_f32(&voices[0], buf0, chunk);
+            aero_voice_process_block_stereo_f32(&voices[0], buf0_l, buf0_r, chunk);
             if (vslot[0].env_stage == ENV_IDLE && vslot[0].params.breath_pa <= 0.001f && voices[0].telemetry.rms < 1.0e-5f) {
-                if (++vslot[0].quiet_blocks >= 16u) {
+                if (++vslot[0].quiet_blocks >= 8u) {
                     vslot[0].awake = 0u;
                     voices[0].telemetry.rms = 0.0f;
                     voices[0].telemetry.meas_freq_hz = 0.0f;
@@ -890,9 +948,9 @@ static void app_audio(int32_t *out, uint32_t n) {
             }
         }
         if (w1) {
-            aero_voice_process_block_f32(&voices[1], buf1, chunk);
+            aero_voice_process_block_stereo_f32(&voices[1], buf1_l, buf1_r, chunk);
             if (vslot[1].env_stage == ENV_IDLE && vslot[1].params.breath_pa <= 0.001f && voices[1].telemetry.rms < 1.0e-5f) {
-                if (++vslot[1].quiet_blocks >= 16u) {
+                if (++vslot[1].quiet_blocks >= 8u) {
                     vslot[1].awake = 0u;
                     voices[1].telemetry.rms = 0.0f;
                     voices[1].telemetry.meas_freq_hz = 0.0f;
@@ -903,12 +961,25 @@ static void app_audio(int32_t *out, uint32_t n) {
         }
 
         if (w0 || w1) {
+            const float st_w  = clampf_ui((float)set.stereo_pct * 0.01f, 0.0f, 1.50f);
+            const float p_near = 0.93f + 0.09f * st_w;
+            const float p_far  = 0.93f - 0.09f * st_w;
             for (uint32_t i = 0; i < chunk; i++) {
-                float r0 = (w0 && !is_bad_f32_ui(buf0[i])) ? buf0[i] : 0.0f;
-                float r1 = (w1 && !is_bad_f32_ui(buf1[i])) ? buf1[i] : 0.0f;
-                /* Natural stereo pipe placement + transparent stereo-linked peak limiter (0 THD below 0.82) */
-                float sl = 1.02f * r0 + 0.84f * r1;
-                float sr = 0.84f * r0 + 1.02f * r1;
+                float l0 = (w0 && !is_bad_f32_ui(buf0_l[i])) ? buf0_l[i] : 0.0f;
+                float r0 = (w0 && !is_bad_f32_ui(buf0_r[i])) ? buf0_r[i] : 0.0f;
+                float l1 = (w1 && !is_bad_f32_ui(buf1_l[i])) ? buf1_l[i] : 0.0f;
+                float r1 = (w1 && !is_bad_f32_ui(buf1_r[i])) ? buf1_r[i] : 0.0f;
+                if (st_w < 0.999f) {
+                    float m0 = 0.5f * (l0 + r0);
+                    float m1 = 0.5f * (l1 + r1);
+                    l0 = m0 + st_w * (l0 - m0);
+                    r0 = m0 + st_w * (r0 - m0);
+                    l1 = m1 + st_w * (l1 - m1);
+                    r1 = m1 + st_w * (r1 - m1);
+                }
+                /* Physical head-to-foot inter-port TOF stereo + dual-pipe stage placement */
+                float sl = p_near * l0 + p_far  * l1;
+                float sr = p_far  * r0 + p_near * r1;
                 float pk = (sl < 0.0f) ? -sl : sl;
                 float ar = (sr < 0.0f) ? -sr : sr;
                 if (ar > pk) pk = ar;

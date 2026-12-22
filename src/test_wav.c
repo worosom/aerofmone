@@ -36,15 +36,16 @@ static void write_wav_header(FILE *f, uint32_t sample_rate, uint32_t num_samples
     write_u32_le(f, data_bytes);
 }
 
-int main(void) {
+int main(int argc, char **argv) {
     const uint32_t fs          = 48000u;
     const uint32_t block_size  = 64u;
     const float    duration_s  = 10.0f;
     const uint32_t total_samp  = (uint32_t)(duration_s * (float)fs);
 
-    FILE *fp = fopen("/Users/alex/.gemini/antigravity-cli/brain/fff5d5ba-54f6-4d60-af02-29bafbbd6ebb/scratch/aerophone_test.wav", "wb");
+    const char *out_path = (argc > 1) ? argv[1] : "aerophone_test.wav";
+    FILE *fp = fopen(out_path, "wb");
     if (!fp) {
-        fprintf(stderr, "Failed to open scratch/aerophone_test.wav\n");
+        fprintf(stderr, "Failed to open %s\n", out_path);
         return 1;
     }
     write_wav_header(fp, fs, total_samp);

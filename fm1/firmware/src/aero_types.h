@@ -69,14 +69,17 @@ enum {
     MOD_DEST_LFO_FREQ = 18,
     MOD_DEST_LFO_DPTH = 19,
     MOD_DEST_LFO_WAVE = 20,
-    MOD_DEST_COUNT    = 21
+    MOD_DEST_TAPER    = 21,
+    MOD_DEST_TONEHOLE = 22,
+    MOD_DEST_EMBOUCH  = 23,
+    MOD_DEST_COUNT    = 24
 };
 
 static const char *const MOD_DEST_NAMES[MOD_DEST_COUNT] = {
     "OFF",      "PRESSURE", "OPENING",  "WINDOW",   "BORE D",   "VOICING",
     "PITCH",    "FORMANT",  "RING / Q", "BODY MIX", "WALL THK", "MIC POS",
     "TURBUL",   "FLUE SLT", "VORTEX",   "KH GAIN",  "DAMPING",  "JET CONV",
-    "LFO FREQ", "LFO DPTH", "LFO WAVE"
+    "LFO FREQ", "LFO DPTH", "LFO WAVE", "TAPER",    "TONEHOLE", "EMBOUCH"
 };
 
 static const char *const MAT_NAMES[AERO_MAT_COUNT] = {
@@ -110,7 +113,7 @@ typedef struct {
     float flue_scale;      /* 0.40..2.20x windway flue slit height */
     float vortex_scale;    /* 0.15..3.00x mouth vortex-shedding loss */
     float kh_gain;         /* 0.35..2.50x Kelvin-Helmholtz instability gain */
-    float bore_scale;      /* 0.50..1.80x internal bore radius multiplier */
+    float bore_scale;      /* 0.50..2.60x internal bore radius multiplier */
     float vc_ratio;        /* 0.22..0.58 convective jet speed ratio vc/vj */
     float gas_rho;         /* 0.20..2.40 kg/m^3 gas density */
     float air_temp_c;      /* -10..+50 C gas temperature */
@@ -119,6 +122,11 @@ typedef struct {
     uint8_t body_mix_pct;  /* 0..150% shell radiation + bore-wall coupling */
     float formant_scale;   /* 0.40..2.50x modal formant frequency shift */
     float body_q_scale;    /* 0.25..3.50x modal Q / ring multiplier */
+    /* Bore topology, woodwind tonehole lattice, embouchure/cork & breath warmth (PHYS 3/3) */
+    float bore_taper;         /* 0.25..2.20x foot-to-head radius ratio (1.00 = cylinder) */
+    uint8_t hole_lattice_pct; /* 0..100% side tonehole + downstream lattice stub */
+    uint8_t embouchure_pct;   /* 0..100% rigid fipple -> notched lip -> transverse cork+lip */
+    uint8_t breath_warmth_pct;/* 0..100% physiological 34.5C/95%RH breath warm-up drift */
 } AeroPreset;
 
 #define NPRESET     18u
@@ -130,24 +138,24 @@ static const char *const PRESET_SHORT[NPRESET] = {
 };
 
 static const AeroPreset PRESETS[NPRESET] = {
-    {"OCARINA",  0.008f,  5.5f, 0.35f,  0.08f, 5.5f, 0.88f, 1.12f, 20u,  90u, 88u,  75u, 1u, 52u,  0u, LFO_SINE,  40u, 240u, 280u, 85u, 140u,  90u, 1.00f, 1.00f, 1.00f, 2.05f, 0.45f, 1.20f, 20.0f, AERO_MAT_CLAY,    65u, 1.00f, 1.00f},
-    {"FLUTE",    0.850f,  7.5f, 0.18f,  0.04f, 2.5f, 0.92f, 1.08f, 28u, 120u, 84u,  95u, 1u, 56u,  0u, LFO_SINE,  50u, 220u, 260u, 82u, 160u, 105u, 1.00f, 0.95f, 1.00f, 0.95f, 0.44f, 1.20f, 20.0f, AERO_MAT_SILVER,  50u, 1.00f, 1.00f},
-    {"SHAKU",    0.900f,  9.0f, 0.28f,  0.16f, 6.5f, 0.90f, 1.15f, 45u, 220u, 76u, 140u, 1u, 48u,  0u, LFO_SINE,  90u, 340u, 420u, 75u, 240u, 155u, 1.15f, 1.05f, 1.05f, 1.08f, 0.44f, 1.20f, 20.0f, AERO_MAT_BAMBOO,  75u, 1.00f, 1.05f},
-    {"WHISTLE",  0.780f,  4.8f, 0.12f,  0.02f, 2.0f, 0.95f, 1.12f, 10u,  65u, 86u,  60u, 0u, 62u,  0u, LFO_SINE,  20u, 160u, 200u, 85u, 100u,  70u, 0.85f, 0.85f, 1.15f, 0.80f, 0.45f, 1.20f, 20.0f, AERO_MAT_BRASS,   55u, 1.00f, 1.00f},
-    {"PANPIPE",  0.000f,  7.0f, 0.22f,  0.05f, 3.5f, 0.90f, 1.05f, 18u, 110u, 82u,  85u, 0u, 50u,  0u, LFO_TRI,   30u, 200u, 240u, 80u, 140u, 125u, 1.05f, 1.00f, 1.00f, 0.85f, 0.44f, 1.20f, 20.0f, AERO_MAT_BAMBOO,  65u, 1.10f, 1.00f},
-    {"VESSEL",   0.000f,  6.5f, 0.45f,  0.10f, 7.5f, 0.82f, 1.05f, 55u, 180u, 90u, 150u, 1u, 42u,  0u, LFO_SINE,  70u, 360u, 400u, 88u, 220u,  80u, 1.10f, 1.10f, 1.00f, 2.25f, 0.45f, 1.20f, 20.0f, AERO_MAT_GOURD,   80u, 1.00f, 1.05f},
-    {"OVERBLOW", 0.920f,  6.0f, 0.14f,  0.08f, 3.0f, 0.92f, 4.20f, 15u, 160u, 80u,  90u, 0u, 65u,  0u, LFO_SINE,   0u, 130u, 220u, 78u, 140u, 110u, 0.90f, 0.85f, 1.15f, 0.82f, 0.44f, 1.20f, 20.0f, AERO_MAT_SILVER,  45u, 1.05f, 1.10f},
-    {"RECORDER", 0.760f,  4.8f, 0.18f,  0.03f, 4.2f, 0.90f, 1.08f, 14u,  95u, 86u,  70u, 0u, 54u,  0u, LFO_SINE,  35u, 200u, 240u, 86u, 120u,  58u, 0.78f, 0.92f, 1.08f, 0.88f, 0.45f, 1.20f, 20.0f, AERO_MAT_BOXWOOD, 65u, 1.00f, 1.00f},
-    {"BANSURI",  0.880f,  8.4f, 0.24f,  0.08f, 2.4f, 0.92f, 1.06f, 38u, 180u, 84u, 130u, 1u, 50u,  0u, LFO_SINE,  65u, 280u, 340u, 80u, 200u, 115u, 0.94f, 1.12f, 1.02f, 1.24f, 0.44f, 1.20f, 20.0f, AERO_MAT_BAMBOO,  72u, 0.88f, 1.05f},
-    {"QUENA",    0.860f,  6.2f, 0.18f,  0.10f, 3.2f, 0.93f, 1.12f, 16u, 110u, 82u,  80u, 0u, 58u,  0u, LFO_SINE,  25u, 180u, 230u, 80u, 130u, 135u, 0.90f, 0.88f, 1.18f, 0.90f, 0.45f, 1.20f, 20.0f, AERO_MAT_BOXWOOD, 65u, 1.18f, 1.15f},
-    {"XIAO",     0.640f,  6.8f, 0.22f,  0.06f, 5.2f, 0.86f, 1.12f, 36u, 190u, 84u, 130u, 1u, 48u,  0u, LFO_SINE,  70u, 290u, 350u, 80u, 210u, 115u, 1.08f, 0.88f, 1.06f, 0.92f, 0.44f, 1.20f, 20.0f, AERO_MAT_BAMBOO,  70u, 0.96f, 1.05f},
-    {"NEY",      0.820f,  8.0f, 0.20f,  0.08f, 3.4f, 0.88f, 1.16f, 32u, 180u, 84u, 120u, 1u, 46u,  0u, LFO_SINE,  60u, 260u, 320u, 82u, 190u, 175u, 1.10f, 0.88f, 1.12f, 0.88f, 0.44f, 1.20f, 20.0f, AERO_MAT_BAMBOO,  62u, 1.22f, 1.05f},
-    {"XUN",      0.002f,  7.8f, 0.38f,  0.16f, 7.8f, 0.82f, 1.08f, 46u, 200u, 88u, 145u, 1u, 44u,  0u, LFO_SINE,  80u, 340u, 380u, 86u, 220u, 130u, 1.18f, 1.08f, 1.02f, 2.35f, 0.45f, 1.20f, 20.0f, AERO_MAT_CERAMIC, 72u, 0.84f, 1.10f},
-    {"GEMSHORN", 0.028f,  5.6f, 0.24f,  0.05f, 5.0f, 0.82f, 1.14f, 22u, 120u, 88u,  95u, 1u, 50u,  0u, LFO_SINE,  45u, 240u, 280u, 86u, 150u,  65u, 1.12f, 0.82f, 1.06f, 1.58f, 0.45f, 1.20f, 20.0f, AERO_MAT_BOXWOOD, 70u, 0.92f, 1.00f},
-    {"GEDACKT",  0.000f,  7.4f, 0.25f,  0.14f, 8.0f, 0.88f, 1.08f, 22u,  90u, 92u,  75u, 0u, 48u,  0u, LFO_SINE,  60u, 260u, 260u, 92u, 130u,  80u, 0.94f, 1.05f, 1.06f, 1.05f, 0.45f, 1.20f, 20.0f, AERO_MAT_BOXWOOD, 52u, 0.85f, 0.95f},
-    {"DIAPASON", 0.940f,  6.4f, 0.15f,  0.06f, 2.8f, 0.92f, 1.18f, 26u, 110u, 92u,  90u, 0u, 52u,  0u, LFO_SINE,  55u, 240u, 260u, 90u, 150u,  80u, 0.86f, 0.92f, 1.14f, 0.98f, 0.44f, 1.20f, 20.0f, AERO_MAT_SILVER,  60u, 0.95f, 1.20f},
-    {"BOTTLE",   0.000f,  9.4f, 0.28f,  0.18f, 4.2f, 0.88f, 1.06f, 40u, 170u, 86u, 135u, 1u, 44u,  0u, LFO_SINE,  65u, 300u, 340u, 84u, 200u, 165u, 0.98f, 1.24f, 1.02f, 2.18f, 0.45f, 1.20f, 20.0f, AERO_MAT_GLASS,   70u, 1.00f, 1.30f},
-    {"USER",     0.030f,  6.0f, 0.30f,  0.06f, 4.5f, 0.88f, 1.05f, 25u, 100u, 85u,  80u, 1u, 54u,  0u, LFO_SINE,  35u, 220u, 260u, 85u, 140u, 100u, 1.00f, 1.00f, 1.00f, 1.65f, 0.45f, 1.20f, 20.0f, AERO_MAT_BOXWOOD, 60u, 1.00f, 1.00f},
+    {"OCARINA",  0.008f,  5.5f, 0.35f,  0.08f, 5.5f, 0.88f, 1.12f, 20u,  90u, 88u,  75u, 1u, 52u,  0u, LFO_SINE,  40u, 240u, 280u, 85u, 140u,  90u, 1.00f, 1.00f, 1.00f, 1.62f, 0.45f, 1.20f, 20.0f, AERO_MAT_CLAY,    65u, 1.00f, 1.00f, 0.48f,  0u,   0u, 45u},
+    {"FLUTE",    0.850f,  7.5f, 0.18f,  0.04f, 2.5f, 0.92f, 1.08f, 28u, 120u, 84u,  95u, 1u, 56u,  0u, LFO_SINE,  50u, 220u, 260u, 82u, 160u, 105u, 1.00f, 0.95f, 1.00f, 0.95f, 0.44f, 1.20f, 20.0f, AERO_MAT_SILVER,  50u, 1.00f, 1.00f, 1.00f, 80u, 100u, 45u},
+    {"SHAKU",    0.900f,  9.0f, 0.28f,  0.16f, 6.5f, 0.90f, 1.15f, 45u, 220u, 76u, 140u, 1u, 48u,  0u, LFO_SINE,  90u, 340u, 420u, 75u, 240u, 155u, 1.15f, 1.05f, 1.05f, 1.08f, 0.44f, 1.20f, 20.0f, AERO_MAT_BAMBOO,  75u, 1.00f, 1.05f, 1.24f, 68u,  60u, 45u},
+    {"WHISTLE",  0.780f,  4.8f, 0.12f,  0.02f, 2.0f, 0.95f, 1.12f, 10u,  65u, 86u,  60u, 0u, 62u,  0u, LFO_SINE,  20u, 160u, 200u, 85u, 100u,  70u, 0.85f, 0.85f, 1.15f, 0.80f, 0.45f, 1.20f, 20.0f, AERO_MAT_BRASS,   55u, 1.00f, 1.00f, 1.00f, 60u,   0u, 50u},
+    {"PANPIPE",  0.000f,  7.0f, 0.22f,  0.05f, 3.5f, 0.90f, 1.05f, 18u, 110u, 82u,  85u, 0u, 50u,  0u, LFO_TRI,   30u, 200u, 240u, 80u, 140u, 125u, 1.05f, 1.00f, 1.00f, 0.85f, 0.44f, 1.20f, 20.0f, AERO_MAT_BAMBOO,  65u, 1.10f, 1.00f, 1.00f,  0u,  50u, 35u},
+    {"VESSEL",   0.000f,  6.5f, 0.45f,  0.10f, 7.5f, 0.82f, 1.05f, 55u, 180u, 90u, 150u, 1u, 42u,  0u, LFO_SINE,  70u, 360u, 400u, 88u, 220u,  80u, 1.10f, 1.10f, 1.00f, 1.82f, 0.45f, 1.20f, 20.0f, AERO_MAT_GOURD,   80u, 1.00f, 1.05f, 0.60f,  0u,   0u, 35u},
+    {"OVERBLOW", 0.920f,  6.0f, 0.14f,  0.08f, 3.0f, 0.92f, 4.20f, 15u, 160u, 80u,  90u, 0u, 65u,  0u, LFO_SINE,   0u, 130u, 220u, 78u, 140u, 110u, 0.90f, 0.85f, 1.15f, 0.82f, 0.44f, 1.20f, 20.0f, AERO_MAT_SILVER,  45u, 1.05f, 1.10f, 1.00f, 70u,  85u, 40u},
+    {"RECORDER", 0.760f,  4.8f, 0.18f,  0.03f, 4.2f, 0.90f, 1.08f, 14u,  95u, 86u,  70u, 0u, 54u,  0u, LFO_SINE,  35u, 200u, 240u, 86u, 120u,  58u, 0.78f, 0.92f, 1.08f, 0.88f, 0.45f, 1.20f, 20.0f, AERO_MAT_BOXWOOD, 65u, 1.00f, 1.00f, 0.74f, 72u,   0u, 45u},
+    {"BANSURI",  0.880f,  8.4f, 0.24f,  0.08f, 2.4f, 0.92f, 1.06f, 38u, 180u, 84u, 130u, 1u, 50u,  0u, LFO_SINE,  65u, 280u, 340u, 80u, 200u, 115u, 0.94f, 1.12f, 1.02f, 1.24f, 0.44f, 1.20f, 20.0f, AERO_MAT_BAMBOO,  72u, 0.88f, 1.05f, 1.00f, 78u,  95u, 45u},
+    {"QUENA",    0.860f,  6.2f, 0.18f,  0.10f, 3.2f, 0.93f, 1.12f, 16u, 110u, 82u,  80u, 0u, 58u,  0u, LFO_SINE,  25u, 180u, 230u, 80u, 130u, 135u, 0.90f, 0.88f, 1.18f, 0.90f, 0.45f, 1.20f, 20.0f, AERO_MAT_BOXWOOD, 65u, 1.18f, 1.15f, 1.08f, 70u,  55u, 45u},
+    {"XIAO",     0.640f,  6.8f, 0.22f,  0.06f, 5.2f, 0.86f, 1.12f, 36u, 190u, 84u, 130u, 1u, 48u,  0u, LFO_SINE,  70u, 290u, 350u, 80u, 210u, 115u, 1.08f, 0.88f, 1.06f, 0.92f, 0.44f, 1.20f, 20.0f, AERO_MAT_BAMBOO,  70u, 0.96f, 1.05f, 0.88f, 65u,  55u, 45u},
+    {"NEY",      0.820f,  8.0f, 0.20f,  0.08f, 3.4f, 0.88f, 1.16f, 32u, 180u, 84u, 120u, 1u, 46u,  0u, LFO_SINE,  60u, 260u, 320u, 82u, 190u, 175u, 1.10f, 0.88f, 1.12f, 0.88f, 0.44f, 1.20f, 20.0f, AERO_MAT_BAMBOO,  62u, 1.22f, 1.05f, 1.02f, 65u,  50u, 45u},
+    {"XUN",      0.002f,  7.8f, 0.38f,  0.16f, 7.8f, 0.82f, 1.08f, 46u, 200u, 88u, 145u, 1u, 44u,  0u, LFO_SINE,  80u, 340u, 380u, 86u, 220u, 130u, 1.18f, 1.08f, 1.02f, 1.75f, 0.45f, 1.20f, 20.0f, AERO_MAT_CERAMIC, 72u, 0.84f, 1.10f, 0.54f,  0u,  45u, 35u},
+    {"GEMSHORN", 0.000f,  5.6f, 0.24f,  0.05f, 5.0f, 0.82f, 1.14f, 22u, 120u, 88u,  95u, 1u, 50u,  0u, LFO_SINE,  45u, 240u, 280u, 86u, 150u,  65u, 1.12f, 0.82f, 1.06f, 1.08f, 0.45f, 1.20f, 20.0f, AERO_MAT_BOXWOOD, 70u, 0.92f, 1.00f, 0.28f,  0u,   0u, 40u},
+    {"GEDACKT",  0.000f,  7.4f, 0.25f,  0.14f, 8.0f, 0.88f, 1.08f, 22u,  90u, 92u,  75u, 0u, 48u,  0u, LFO_SINE,  60u, 260u, 260u, 92u, 130u,  80u, 0.94f, 1.05f, 1.06f, 1.05f, 0.45f, 1.20f, 20.0f, AERO_MAT_BOXWOOD, 52u, 0.85f, 0.95f, 1.00f,  0u,   0u,  0u},
+    {"DIAPASON", 0.940f,  6.4f, 0.15f,  0.06f, 2.8f, 0.92f, 1.18f, 26u, 110u, 92u,  90u, 0u, 52u,  0u, LFO_SINE,  55u, 240u, 260u, 90u, 150u,  80u, 0.86f, 0.92f, 1.14f, 0.98f, 0.44f, 1.20f, 20.0f, AERO_MAT_SILVER,  60u, 0.95f, 1.20f, 1.00f,  0u,   0u,  0u},
+    {"BOTTLE",   0.000f,  9.4f, 0.28f,  0.18f, 4.2f, 0.88f, 1.06f, 40u, 170u, 86u, 135u, 1u, 44u,  0u, LFO_SINE,  65u, 300u, 340u, 84u, 200u, 165u, 0.98f, 1.24f, 1.02f, 2.18f, 0.45f, 1.20f, 20.0f, AERO_MAT_GLASS,   70u, 1.00f, 1.30f, 1.00f,  0u,  65u, 35u},
+    {"USER",     0.030f,  6.0f, 0.30f,  0.06f, 4.5f, 0.88f, 1.05f, 25u, 100u, 85u,  80u, 1u, 54u,  0u, LFO_SINE,  35u, 220u, 260u, 85u, 140u, 100u, 1.00f, 1.00f, 1.00f, 1.65f, 0.45f, 1.20f, 20.0f, AERO_MAT_BOXWOOD, 60u, 1.00f, 1.00f, 1.00f,  0u,   0u, 35u},
 };
 
 /* ---- Mode & Page Enums */
@@ -193,10 +201,13 @@ typedef struct {
     uint16_t lfo_atk_ms;   /* 0..2500 ms LFO ADSR attack */
     uint16_t lfo_dec_ms;   /* 0..2500 ms LFO ADSR decay */
     uint16_t lfo_rel_ms;   /* 0..2500 ms LFO ADSR release */
-    uint8_t lfo_dest;      /* MOD_DEST_OFF .. MOD_DEST_LFO_WAVE (default MOD_DEST_PRESSURE) */
-    uint8_t env_dest;      /* MOD_DEST_OFF .. MOD_DEST_LFO_WAVE (default MOD_DEST_OFF) */
-    int8_t env_mod_pct;    /* -100 .. +100% direct LFO ADSR modulation amount */
-    uint8_t pad0;
+    uint8_t lfo_dest;         /* MOD_DEST_OFF .. MOD_DEST_EMBOUCH (default MOD_DEST_PRESSURE) */
+    uint8_t env_dest;         /* MOD_DEST_OFF .. MOD_DEST_EMBOUCH (default MOD_DEST_OFF) */
+    int8_t env_mod_pct;       /* -100 .. +100% direct LFO ADSR modulation amount */
+    uint8_t hole_lattice_pct; /* 0..100% side tonehole + downstream lattice stub */
+    uint8_t embouchure_pct;   /* 0..100% rigid fipple -> notched lip -> cork+lip */
+    uint8_t breath_warmth_pct;/* 0..100% physiological breath warm-up drift */
+    uint16_t pad1;
     float aperture;
     float window_mm;
     float wall_loss;
@@ -213,7 +224,20 @@ typedef struct {
     float air_temp_c;
     float formant_scale;
     float body_q_scale;
+    float bore_taper;
 } AeroPipePatch;
+
+/*
+ * WINDOW is shown and edited as a factor of the maker's voicing: window_mm / ref window (x1.00 = as voiced).
+ * Both are lengths at A4; the DSP scales them per note (aero_window_scale), so the factor means the same on
+ * every key. Stored patches keep their millimetre values, so old saves load unchanged.
+ */
+#define WINDOW_FACTOR_MIN 0.50f
+#define WINDOW_FACTOR_MAX 2.00f
+static inline float pipe_ref_window_mm(const AeroPipePatch *pp) {
+    uint8_t r = (pp->ref_preset < NPRESET) ? pp->ref_preset : (pp->preset < NPRESET ? pp->preset : 0u);
+    return PRESETS[r].window_mm;
+}
 
 typedef struct {
     uint8_t ver;
@@ -223,14 +247,16 @@ typedef struct {
     uint8_t vib_pct;       /* 0..100% Mod-wheel pitch vibrato */
     uint8_t voice_mode;    /* VMODE_DUO, VMODE_LAYER, VMODE_MONO */
     uint8_t edit_target;   /* EDIT_BOTH, EDIT_PIPE1, EDIT_PIPE2 */
-    uint8_t pad0;
+    uint8_t stereo_pct;    /* 0..150% Spatial TOF + stage stereo width (100% = natural) */
     AeroPipePatch pipe[NVOICES];
     AeroPipePatch user_pipe[NVOICES];
     AeroGrooveStore grv;
 } AeroSettings;
 
-#define SCENE_BLOB_MAGIC 0x314E4353u /* "SCN1" */
-#define NSCENE_SLOTS     2u
+#define AERO_SETTINGS_VER 20u
+#define AERO_SCENE_VER    6u
+#define SCENE_BLOB_MAGIC  0x314E4353u /* "SCN1" */
+#define NSCENE_SLOTS      2u
 
 typedef struct {
     uint32_t magic;
@@ -318,6 +344,7 @@ static uint8_t lfo_subpage;
 static uint8_t phys_subpage;
 static uint8_t arp_subpage;
 static uint8_t seq_subpage;
+static uint8_t glo_subpage;
 static uint8_t act_cursor;
 static uint8_t act_confirm;
 static const char *ui_notice;
@@ -571,7 +598,7 @@ static void fmt_signed_unit(char *out, int32_t val, const char *unit) {
 static void fmt_lock_val(char *out, uint8_t param, uint8_t val) {
     float u = (float)val * (1.0f / 127.0f);
     if (param == GRV_LOCK_OPENING)       fmt_f2(out, u, (u > 0.0f && u < 0.10f) ? 3 : 2, "");
-    else if (param == GRV_LOCK_WINDOW)   fmt_f2(out, 3.0f + 9.0f * u, 1, "mm");
+    else if (param == GRV_LOCK_WINDOW)   fmt_f2(out, WINDOW_FACTOR_MIN + (WINDOW_FACTOR_MAX - WINDOW_FACTOR_MIN) * u, 2, "x");
     else if (param == GRV_LOCK_DAMPING)  fmt_f2(out, u, 2, "");
     else if (param == GRV_LOCK_VOICING)  fmt_f2(out, -2.50f + 5.00f * u, 2, "");
     else if (param == GRV_LOCK_DRIVE)    fmt_f2(out, 12.0f * u * u, 2, "x");
@@ -587,6 +614,7 @@ static void fmt_lock_val(char *out, uint8_t param, uint8_t val) {
         fmt_int(out, (int32_t)(u * 150.0f + 0.5f));
         str_cpy(out + str_len(out), "%", 16u - str_len(out));
     }
+    else if (param == GRV_LOCK_TAPER)    fmt_f2(out, 0.25f + 1.95f * u, 2, "x");
     else {
         fmt_int(out, (int32_t)(u * 100.0f + 0.5f));
         str_cpy(out + str_len(out), "%", 16u - str_len(out));

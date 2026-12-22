@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* Shell Formants (BODY), SI Physics (PHYS), Arpeggiator (ARP) & Sequencer (SEQ) UI canvases. */
+/* Instrument Edit (Bore Topology & Shell Formants), FX (SI Jet/Loss/Room), ARP & SEQ UI canvases. */
 #ifndef AERO_UI_PAGES_H
 #define AERO_UI_PAGES_H
 
@@ -19,134 +19,384 @@ static int32_t freq_to_body_px(float f_hz) {
     return px;
 }
 
+static void draw_bore_topology_scope(const AeroTelemetry *tel, const AeroParams *p, float rms_disp) {
+    char num[20];
+    const int32_t y_mid = 53;
+
+    cv_text(6, 3, &FONT_XS, "BORE TOPOLOGY", C_CYAN);
+    cv_text_align(114, 3, 110, &FONT_XS, "CROSS-SECTION", C_SUB, 2);
+
+    /* Left scope: anchored longitudinal cross-section (x = 12..101, zero jumping) */
+    cv_rect(6, 14, 103, 79, C_CARD);
+    cv_line(6, 14, 108, 14, C_BORDER);
+    cv_line(6, 92, 108, 92, C_BORDER);
+
+    float tap  = clampf_ui((p->bore_taper > 0.05f) ? p->bore_taper : 1.0f, 0.25f, 2.20f);
+    float lat  = clampf_ui(p->hole_lattice, 0.0f, 1.0f);
+    float emb  = clampf_ui(p->embouchure, 0.0f, 1.0f);
+    float neck = (p->neck_ratio > 0.05f) ? clampf_ui(p->neck_ratio, 0.35f, 1.0f) : 1.0f;
+    if (p->neck_ratio <= 0.05f && p->bore_scale > 1.95f && p->aperture_ratio < 0.03f && emb > 0.50f) {
+        neck = 0.44f;
+    }
+
+    /* Normalize head radius so even 2.2x flare + thick wall stays cleanly inside y = 17..89 */
+    float r_raw  = clampf_ui(7.2f + p->bore_scale * 4.0f, 8.5f, 16.5f);
+    float pk_mul = (tap > 1.0f) ? (1.0f + 0.72f * (tap - 1.0f)) : 1.0f;
+    if (r_raw * pk_mul > 24.5f) r_raw = 24.5f / pk_mul;
+    int32_t w_thk = (int32_t)(clampf_ui(1.6f + p->wall_thick_mm * 0.28f, 2.0f, 5.0f) + 0.5f);
+
+    /* Continuous morphing weights for fipple (0..0.44), rim (0.44..0.60), cork (0.60..1.0) */
+    float fipple_u = clampf_ui((0.44f - emb) * (1.0f / 0.44f), 0.0f, 1.0f);
+    float cork_u   = clampf_ui((emb - 0.60f) * (1.0f / 0.40f), 0.0f, 1.0f);
+    int32_t x_fip_end  = 12 + (int32_t)(fipple_u * 9.5f + 0.5f);
+    int32_t x_cork_end = 12 + (int32_t)(cork_u * 9.5f + 0.5f);
+
+    /* 3 downstream tonehole chimneys opening smoothly along x = 92, 83, 74 */
+    float h_open[3];
+    h_open[0] = clampf_ui((lat - 0.50f) * 2.0f, 0.0f, 1.0f); /* x = 74 */
+    h_open[1] = clampf_ui((lat - 0.22f) * 2.1f, 0.0f, 1.0f); /* x = 83 */
+    h_open[2] = clampf_ui(lat * 2.5f,           0.0f, 1.0f); /* x = 92 */
+    static const int32_t h_cx[3] = {74, 83, 92};
+
+    float x_refl = 100.0f - 25.0f * lat;
+    float rms_boost = clampf_ui(rms_disp * 2.2f, 0.0f, 1.0f);
+
+    int32_t prev_yt_in = y_mid, prev_yb_in = y_mid;
+    int32_t prev_yt_out = y_mid, prev_yb_out = y_mid;
+    int32_t r_foot_in = 8, r_head_in = 8;
+
+    for (int32_t px = 12; px <= 101; px++) {
+        float u = (px <= 25) ? 0.0f : ((float)(px - 25) * (1.0f / 76.0f));
+        float r_cone = r_raw * (1.0f + 0.72f * (tap - 1.0f) * u);
+        /* Gentle barrel curvature for closed ovoid vessels (ocarina/gourd/xun) */
+        if (p->aperture_ratio < 0.06f && lat < 0.15f && neck > 0.90f && tap < 0.85f) {
+            r_cone += r_raw * 0.22f * (4.0f * u * (1.0f - u));
+        }
+        if (neck < 0.98f) {
+            float un = clampf_ui(u * (1.0f / 0.36f), 0.0f, 1.0f);
+            float s  = un * un * (3.0f - 2.0f * un);
+            r_cone *= (neck + (1.0f - neck) * s);
+        }
+        int32_t r_in = (int32_t)(clampf_ui(r_cone, 3.5f, 25.0f) + 0.5f);
+        int32_t yt_in = y_mid - r_in, yb_in = y_mid + r_in;
+        int32_t yt_out = yt_in - w_thk, yb_out = yb_in + w_thk;
+        if (yt_out < 16) yt_out = 16;
+        if (yb_out > 90) yb_out = 90;
+        if (px == 12) r_head_in = r_in;
+        if (px == 101) r_foot_in = r_in;
+
+        /* Check if top wall is open here (voicing window / embouchure or open tonehole) */
+        uint8_t top_gap = 0u;
+        if (px >= 23 && px <= 27) {
+            top_gap = 1u;
+        }
+        for (int hk = 0; hk < 3; hk++) {
+            if (h_open[hk] > 0.06f) {
+                int32_t hw = (int32_t)(0.6f + 1.8f * h_open[hk] + 0.5f);
+                if (px >= h_cx[hk] - hw && px <= h_cx[hk] + hw) top_gap = 2u;
+            }
+        }
+
+        /* Interior air column standing-wave shading */
+        if (px >= 13 && px <= 100 && yb_in > yt_in + 1) {
+            if (cork_u > 0.02f && px <= x_cork_end) {
+                cv_line(px, yt_in, px, yb_in, RGB(112, 74, 28));
+            } else if (fipple_u > 0.02f && px < x_fip_end) {
+                /* Fipple block with narrow cyan windway channel along upper bore */
+                int32_t ww_y0 = yt_in + 1;
+                int32_t ww_y1 = yt_in + 3;
+                if (ww_y1 > y_mid) ww_y1 = y_mid;
+                cv_line(px, yt_in, px, ww_y0 - 1, RGB(44, 64, 84));
+                cv_line(px, ww_y0, px, ww_y1, RGB(28, 128, 152));
+                if (yb_in > ww_y1) cv_line(px, ww_y1 + 1, px, yb_in, RGB(36, 52, 68));
+            } else {
+                float env_x = 1.0f;
+                if ((float)px > x_refl) {
+                    env_x = clampf_ui(1.0f - ((float)px - x_refl) * 0.085f, 0.18f, 1.0f);
+                } else if (px < 24) {
+                    env_x = 0.55f + 0.45f * ((float)(px - 12) * (1.0f / 12.0f));
+                }
+                /* Subtle longitudinal antinode belly */
+                float bell = 4.0f * u * (1.0f - 0.65f * u);
+                if (bell < 0.25f) bell = 0.25f;
+                if (bell > 1.0f)  bell = 1.0f;
+                float glow = env_x * (0.45f + 0.55f * bell) * (0.65f + 0.35f * rms_boost);
+                uint8_t g_ch = (uint8_t)(18.0f + 54.0f * glow);
+                uint8_t b_ch = (uint8_t)(28.0f + 74.0f * glow);
+                cv_line(px, yt_in + 1, px, yb_in - 1, RGB(10, g_ch, b_ch));
+            }
+        }
+
+        /* Shaded double walls (bottom wall continuous; top wall punched by window & toneholes) */
+        cv_line(px, yb_in, yb_out > yb_in ? px : px, yb_out, RGB(30, 52, 72));
+        if (!top_gap) {
+            /* Labium splitter wedge bevel on downstream edge of window when fipple_u > 0 */
+            int32_t yt_fill = yt_out;
+            if (fipple_u > 0.10f && px >= 28 && px <= 31) {
+                int32_t bev = (int32_t)((float)(31 - px) * 0.8f * fipple_u + 0.5f);
+                yt_fill = yt_out + bev;
+                if (yt_fill > yt_in) yt_fill = yt_in;
+            }
+            cv_line(px, yt_fill, px, yt_in, RGB(30, 52, 72));
+            if (px > 12) {
+                cv_line(px - 1, prev_yt_out, px, yt_fill, C_BORDER);
+                cv_line(px - 1, prev_yt_in,  px, yt_in,   C_CYAN);
+            }
+            prev_yt_out = yt_fill;
+            prev_yt_in  = yt_in;
+        } else {
+            if (top_gap == 2u) {
+                /* Subtle radiation shimmer above open tonehole chimney */
+                cv_line(px, yt_out, px, yt_in, RGB(12, 42, 56));
+            }
+            prev_yt_out = yt_out;
+            prev_yt_in  = yt_in;
+        }
+
+        if (px > 12) {
+            cv_line(px - 1, prev_yb_in,  px, yb_in,  C_CYAN);
+            cv_line(px - 1, prev_yb_out, px, yb_out, C_BORDER);
+        } else {
+            prev_yt_out = yt_out; prev_yt_in = yt_in;
+        }
+        prev_yb_in  = yb_in;
+        prev_yb_out = yb_out;
+    }
+
+    /* Center acoustic axis + 4-section Kelly-Lochbaum waveguide junction ticks */
+    for (int32_t ax = 24; ax <= 99; ax += 4) cv_pset(ax, y_mid, C_WALL);
+    for (int32_t jx = 44; jx <= 82; jx += 19) {
+        cv_line(jx, y_mid - 3, jx, y_mid + 3, C_BORDER);
+    }
+
+    /* Crisp sidewalls on voicing/embouchure chimney (x = 22, 28) & cork crown */
+    {
+        int32_t yt_h = y_mid - r_head_in;
+        int32_t yt_ho = yt_h - w_thk;
+        if (yt_ho < 16) yt_ho = 16;
+        cv_line(22, yt_ho, 22, yt_h, C_CYAN);
+        cv_line(28, yt_ho + (int32_t)(2.0f * fipple_u), 28, yt_h, C_WHITE);
+        /* Jet/airstream cue across voicing window */
+        if (fipple_u > 0.15f) {
+            cv_line(x_fip_end, yt_h + 2, 27, yt_h + 1, C_CYAN);
+        } else {
+            cv_line(19, yt_ho - 3, 27, yt_h, C_CYAN);
+        }
+        if (cork_u > 0.02f) {
+            cv_line(12, yt_ho, 12, y_mid + r_head_in + w_thk, C_BORDER);
+            cv_line(x_cork_end, yt_h, x_cork_end, y_mid + r_head_in, C_AMBER);
+        } else if (fipple_u > 0.02f) {
+            cv_line(12, yt_ho, 12, y_mid + r_head_in + w_thk, C_BORDER);
+        }
+    }
+
+    /* Crisp chimney sidewalls (or closed pad markers) at the 3 toneholes */
+    for (int hk = 0; hk < 3; hk++) {
+        float u = (float)(h_cx[hk] - 25) * (1.0f / 76.0f);
+        float rc = r_raw * (1.0f + 0.72f * (tap - 1.0f) * u);
+        int32_t ri = (int32_t)(clampf_ui(rc, 3.5f, 25.0f) + 0.5f);
+        int32_t yti = y_mid - ri, yto = yti - w_thk;
+        if (yto < 16) yto = 16;
+        if (h_open[hk] > 0.06f) {
+            int32_t hw = (int32_t)(0.6f + 1.8f * h_open[hk] + 0.5f);
+            cv_line(h_cx[hk] - hw - 1, yto, h_cx[hk] - hw - 1, yti, C_CYAN);
+            cv_line(h_cx[hk] + hw + 1, yto, h_cx[hk] + hw + 1, yti, C_CYAN);
+        } else {
+            cv_line(h_cx[hk] - 1, yto - 1, h_cx[hk] + 1, yto - 1, C_WALL);
+        }
+    }
+
+    /* Smooth foot end-baffle / open bell at x = 101 */
+    {
+        float foot_open = clampf_ui(p->aperture_ratio + 0.65f * lat, 0.0f, 1.0f);
+        int32_t gap = (int32_t)(foot_open * (float)r_foot_in + 0.5f);
+        int32_t yft = y_mid - r_foot_in, yfb = y_mid + r_foot_in;
+        int32_t yfto = yft - w_thk, yfbo = yfb + w_thk;
+        if (yfto < 16) yfto = 16;
+        if (yfbo > 90) yfbo = 90;
+        if (gap < r_foot_in) {
+            cv_rect(100, yfto, 2, (y_mid - gap) - yfto + 1, RGB(30, 52, 72));
+            cv_rect(100, y_mid + gap, 2, yfbo - (y_mid + gap) + 1, RGB(30, 52, 72));
+            uint16_t fc = (gap == 0) ? C_AMBER : C_CYAN;
+            cv_line(100, yft, 100, y_mid - gap, fc);
+            cv_line(100, y_mid + gap, 100, yfb, fc);
+            cv_line(101, yfto, 101, y_mid - gap, C_BORDER);
+            cv_line(101, y_mid + gap, 101, yfbo, C_BORDER);
+        }
+    }
+
+    const char *topo_lbl = (neck < 0.90f) ? "BOTTLE NECK"
+                         : (tap < 0.60f)  ? "CLOSED CONE"
+                         : (tap < 0.93f)  ? "INV CONE"
+                         : (tap > 1.07f)  ? "FLARED CONE"
+                         : (lat > 0.20f)  ? "LATTICE PIPE"
+                         : (p->aperture_ratio < 0.06f) ? "CLOSED VESSEL" : "OPEN PIPE";
+    cv_text(10, 17, &FONT_XS, topo_lbl, C_CYAN);
+
+    const char *emb_lbl = (emb < 0.35f) ? "FIPPLE" : (emb <= 0.61f) ? "RIM/LIP" : "CORK+EMB";
+    cv_text(10, 83, &FONT_XS, emb_lbl, (emb > 0.61f) ? C_AMBER : C_SUB);
+    fmt_f2(num, tap, 2, "X");
+    cv_text_align(64, 83, 41, &FONT_XS, num, C_SUB, 2);
+
+    /* Right panel: solved SI bore geometry & lattice cutoff */
+    cv_rect(114, 14, 110, 79, C_CARD);
+    cv_line(114, 14, 223, 14, C_BORDER);
+    cv_line(114, 92, 223, 92, C_BORDER);
+
+    cv_text(118, 18, &FONT_XS, "CUTOFF", C_SUB);
+    if (tel->fc_cutoff_hz > 50.0f) fmt_f2(num, tel->fc_cutoff_hz, 0, "HZ");
+    else str_cpy(num, (p->aperture_ratio < 0.06f) ? "CLOSED" : "END", sizeof num);
+    cv_text_align(154, 18, 66, &FONT_XS, num, (tel->fc_cutoff_hz > 50.0f) ? C_CYAN : C_SUB, 2);
+
+    cv_text(118, 33, &FONT_XS, "CORK L", C_SUB);
+    if (tel->cork_len_mm > 0.5f) fmt_f2(num, tel->cork_len_mm, 1, "MM");
+    else str_cpy(num, (emb >= 0.35f) ? "OPEN" : "DUCT", sizeof num);
+    cv_text_align(154, 33, 66, &FONT_XS, num, (tel->cork_len_mm > 0.5f) ? C_AMBER : C_WHITE, 2);
+
+    cv_text(118, 48, &FONT_XS, "BORE L", C_SUB);
+    fmt_f2(num, tel->cav_len_mm, 0, "MM");
+    cv_text_align(154, 48, 66, &FONT_XS, num, C_WHITE, 2);
+
+    cv_text(118, 63, &FONT_XS, "HEAD D", C_SUB);
+    fmt_f2(num, tel->bore_diam_mm * neck, 1, "MM");
+    cv_text_align(154, 63, 66, &FONT_XS, num, (neck < 0.95f) ? C_CYAN : C_WHITE, 2);
+
+    cv_text(118, 78, &FONT_XS, "FOOT D", C_SUB);
+    fmt_f2(num, tel->bore_diam_mm * tap, 1, "MM");
+    cv_text_align(154, 78, 66, &FONT_XS, num, (tap < 0.97f || tap > 1.03f) ? C_CYAN : C_WHITE, 2);
+}
+
 static void draw_body_canvas(const AeroTelemetry *tel, const AeroParams *p, float rms_disp, float sec_meas_hz) {
     static const float MODE_W_VIS[AERO_BODY_MODES] = {1.00f, 0.85f, 0.65f, 0.48f};
     char num[20];
     cv_begin(240u, 114u, C_BG);
 
-    cv_text(6, 3, &FONT_XS, "SHELL FORMANTS", C_CYAN);
-    cv_text_align(114, 3, 110, &FONT_XS, "MATERIAL SI", C_SUB, 2);
+    uint16_t sub_col = (body_subpage == 0u) ? C_CYAN : (body_subpage == 1u ? C_AMBER : C_GREEN);
 
-    /* Left scope: 6-octave log-frequency shell modal response (125 Hz .. 8 kHz) */
-    cv_rect(6, 14, 103, 79, C_CARD);
-    cv_line(6, 14, 108, 14, C_BORDER);
-    cv_line(6, 92, 108, 92, C_BORDER);
-    cv_line(8, 78, 106, 78, C_WALL);
-    for (int32_t gx = 25; gx <= 89; gx += 16) {
-        cv_line(gx, 75, gx, 80, C_BORDER);
-    }
-
-    uint8_t mat = (p->body_material < AERO_MAT_COUNT) ? p->body_material : 0u;
-    float bmix  = clampf_ui(p->body_mix, 0.0f, 1.50f);
-    uint8_t active = (mat != AERO_MAT_RIGID && bmix > 0.005f) ? 1u : 0u;
-    uint16_t sub_col   = (body_subpage == 0u) ? C_CYAN : (body_subpage == 1u ? C_AMBER : C_GREEN);
-    uint16_t curve_col = !active ? C_BORDER : sub_col;
-    uint16_t fill_col  = (body_subpage == 0u) ? RGB(12, 34, 48)
-                       : (body_subpage == 1u) ? RGB(40, 28, 10) : RGB(12, 38, 22);
-
-    if (mat == AERO_MAT_RIGID) {
-        cv_line(9, 78, 105, 78, C_SUB);
-        cv_text_align(10, 42, 95, &FONT_XS, "RIGID WALL", C_WHITE, 1);
-        cv_text_align(10, 54, 95, &FONT_XS, "PURE AIR BORE", C_SUB, 1);
+    if (body_subpage == 0u) {
+        draw_bore_topology_scope(tel, p, rms_disp);
     } else {
-        float q1   = (tel->body_q1 > 1.5f) ? tel->body_q1 : 10.0f;
-        float q_sc = clampf_ui(0.55f + 0.14f * sqrtf_approx_ui(q1), 0.55f, 1.75f);
-        float vis_scale = active ? clampf_ui(0.42f + 0.52f * bmix, 0.35f, 1.25f) : 0.65f;
-        float f = 125.0f;
-        int32_t prev_x = 9, prev_y = 78;
+        cv_text(6, 3, &FONT_XS, "SHELL FORMANTS", sub_col);
+        cv_text_align(114, 3, 110, &FONT_XS, "MATERIAL SI", C_SUB, 2);
 
-        for (int32_t px = 9; px <= 105; px++) {
-            float e_sum = 0.0f;
+        /* Left scope: 6-octave log-frequency shell modal response (125 Hz .. 8 kHz) */
+        cv_rect(6, 14, 103, 79, C_CARD);
+        cv_line(6, 14, 108, 14, C_BORDER);
+        cv_line(6, 92, 108, 92, C_BORDER);
+        cv_line(8, 78, 106, 78, C_WALL);
+        for (int32_t gx = 25; gx <= 89; gx += 16) {
+            cv_line(gx, 75, gx, 80, C_BORDER);
+        }
+
+        uint8_t mat = (p->body_material < AERO_MAT_COUNT) ? p->body_material : 0u;
+        float bmix  = clampf_ui(p->body_mix, 0.0f, 1.50f);
+        uint8_t active = (mat != AERO_MAT_RIGID && bmix > 0.005f) ? 1u : 0u;
+        uint16_t curve_col = !active ? C_BORDER : sub_col;
+        uint16_t fill_col  = (body_subpage == 1u) ? RGB(40, 28, 10) : RGB(12, 38, 22);
+
+        if (mat == AERO_MAT_RIGID) {
+            cv_line(9, 78, 105, 78, C_SUB);
+            cv_text_align(10, 42, 95, &FONT_XS, "RIGID WALL", C_WHITE, 1);
+            cv_text_align(10, 54, 95, &FONT_XS, "PURE AIR BORE", C_SUB, 1);
+        } else {
+            float q1   = (tel->body_q1 > 1.5f) ? tel->body_q1 : 10.0f;
+            float q_sc = clampf_ui(0.55f + 0.14f * sqrtf_approx_ui(q1), 0.55f, 1.75f);
+            float vis_scale = active ? clampf_ui(0.42f + 0.52f * bmix, 0.35f, 1.25f) : 0.65f;
+            float f = 125.0f;
+            int32_t prev_x = 9, prev_y = 78;
+
+            for (int32_t px = 9; px <= 105; px++) {
+                float e_sum = 0.0f;
+                for (int k = 0; k < AERO_BODY_MODES; k++) {
+                    float fk = tel->body_f_hz[k];
+                    if (fk > 40.0f) {
+                        float qk = q1 * (1.0f - 0.10f * (float)k);
+                        float d  = (f / fk) - (fk / f);
+                        float qd = qk * d;
+                        float h2 = 1.0f / (1.0f + qd * qd);
+                        e_sum += MODE_W_VIS[k] * h2;
+                    }
+                }
+                float mag = sqrtf_approx_ui(e_sum) * q_sc * vis_scale;
+                float norm_y = mag / (1.0f + 0.65f * mag);
+                int32_t py = 78 - (int32_t)(clampf_ui(norm_y, 0.0f, 1.0f) * 56.0f + 0.5f);
+                if (active && py < 78) cv_rect(px, py, 1, 78 - py, fill_col);
+                if (px > 9) cv_line(prev_x, prev_y, px, py, curve_col);
+                else cv_pset(px, py, curve_col);
+                prev_x = px;
+                prev_y = py;
+                f *= 1.0442738f;
+            }
+
+            /* Live per-mode excitation glow bars at F1..F4 */
             for (int k = 0; k < AERO_BODY_MODES; k++) {
                 float fk = tel->body_f_hz[k];
-                if (fk > 40.0f) {
-                    float qk = q1 * (1.0f - 0.10f * (float)k);
-                    float d  = (f / fk) - (fk / f);
-                    float qd = qk * d;
-                    float h2 = 1.0f / (1.0f + qd * qd);
-                    e_sum += MODE_W_VIS[k] * h2;
+                if (fk >= 90.0f && fk <= 8500.0f) {
+                    int32_t mx = freq_to_body_px(fk);
+                    float env = clampf_ui(tel->body_env[k], 0.0f, 1.0f);
+                    int32_t bh = (int32_t)(env * 50.0f + 0.5f);
+                    if (active && bh > 0) {
+                        uint16_t bc = (env > 0.65f) ? C_AMBER : C_GREEN;
+                        cv_rect(mx - 1, 78 - bh, 3, bh, bc);
+                        cv_pset(mx, 78 - bh, C_WHITE);
+                    } else {
+                        cv_line(mx, 76, mx, 79, C_SUB);
+                    }
                 }
             }
-            float mag = sqrtf_approx_ui(e_sum) * q_sc * vis_scale;
-            float norm_y = mag / (1.0f + 0.65f * mag);
-            int32_t py = 78 - (int32_t)(clampf_ui(norm_y, 0.0f, 1.0f) * 56.0f + 0.5f);
-            if (active && py < 78) cv_rect(px, py, 1, 78 - py, fill_col);
-            if (px > 9) cv_line(prev_x, prev_y, px, py, curve_col);
-            else cv_pset(px, py, curve_col);
-            prev_x = px;
-            prev_y = py;
-            f *= 1.0442738f;
-        }
 
-        /* Live per-mode excitation glow bars at F1..F4 */
-        for (int k = 0; k < AERO_BODY_MODES; k++) {
-            float fk = tel->body_f_hz[k];
-            if (fk >= 90.0f && fk <= 8500.0f) {
-                int32_t mx = freq_to_body_px(fk);
-                float env = clampf_ui(tel->body_env[k], 0.0f, 1.0f);
-                int32_t bh = (int32_t)(env * 50.0f + 0.5f);
-                if (active && bh > 0) {
-                    uint16_t bc = (env > 0.65f) ? C_AMBER : C_GREEN;
-                    cv_rect(mx - 1, 78 - bh, 3, bh, bc);
-                    cv_pset(mx, 78 - bh, C_WHITE);
-                } else {
-                    cv_line(mx, 76, mx, 79, C_SUB);
+            /* Live played note fundamental f_meas (+ 2nd voice & 2nd harmonic ticks) on frequency axis */
+            if (sec_meas_hz >= 80.0f) {
+                int32_t nx_sec = freq_to_body_px(sec_meas_hz);
+                for (int32_t y = 22; y <= 76; y += 4) cv_pset(nx_sec, y, C_CYAN);
+                cv_rect(nx_sec - 1, 79, 3, 3, C_CYAN);
+            }
+            if (tel->meas_freq_hz >= 80.0f) {
+                int32_t nx1 = freq_to_body_px(tel->meas_freq_hz);
+                for (int32_t y = 20; y <= 76; y += 4) cv_pset(nx1, y, C_WHITE);
+                cv_rect(nx1 - 1, 79, 3, 3, C_GREEN);
+                if (sec_meas_hz < 80.0f && tel->meas_freq_hz * 2.0f <= 8000.0f) {
+                    int32_t nx2 = freq_to_body_px(tel->meas_freq_hz * 2.0f);
+                    cv_line(nx2, 79, nx2, 81, C_CYAN);
                 }
             }
         }
 
-        /* Live played note fundamental f_meas (+ 2nd voice & 2nd harmonic ticks) on frequency axis */
-        if (sec_meas_hz >= 80.0f) {
-            int32_t nx_sec = freq_to_body_px(sec_meas_hz);
-            for (int32_t y = 22; y <= 76; y += 4) cv_pset(nx_sec, y, C_CYAN);
-            cv_rect(nx_sec - 1, 79, 3, 3, C_CYAN);
-        }
-        if (tel->meas_freq_hz >= 80.0f) {
-            int32_t nx1 = freq_to_body_px(tel->meas_freq_hz);
-            for (int32_t y = 20; y <= 76; y += 4) cv_pset(nx1, y, C_WHITE);
-            cv_rect(nx1 - 1, 79, 3, 3, C_GREEN);
-            if (sec_meas_hz < 80.0f && tel->meas_freq_hz * 2.0f <= 8000.0f) {
-                int32_t nx2 = freq_to_body_px(tel->meas_freq_hz * 2.0f);
-                cv_line(nx2, 79, nx2, 81, C_CYAN);
-            }
-        }
+        cv_text_align(56, 17, 49, &FONT_XS, MAT_NAMES[mat],
+                      (mat == AERO_MAT_RIGID) ? C_SUB : sub_col, 2);
+        cv_text(10, 83, &FONT_XS, "125..8KHZ", C_SUB);
+
+        /* Right panel: real-time solved SI vibro-acoustic shell properties */
+        cv_rect(114, 14, 110, 79, C_CARD);
+        cv_line(114, 14, 223, 14, C_BORDER);
+        cv_line(114, 92, 223, 92, C_BORDER);
+
+        cv_text(118, 18, &FONT_XS, "MODE F1", C_SUB);
+        if (mat == AERO_MAT_RIGID) str_cpy(num, "OFF", sizeof num);
+        else fmt_f2(num, tel->body_f_hz[0], 0, "HZ");
+        cv_text_align(158, 18, 62, &FONT_XS, num, (body_subpage == 1u) ? C_AMBER : C_WHITE, 2);
+
+        cv_text(118, 33, &FONT_XS, "MODE F2", C_SUB);
+        if (mat == AERO_MAT_RIGID) str_cpy(num, "OFF", sizeof num);
+        else fmt_f2(num, tel->body_f_hz[1], 0, "HZ");
+        cv_text_align(158, 33, 62, &FONT_XS, num, (body_subpage == 1u) ? C_AMBER : C_WHITE, 2);
+
+        cv_text(118, 48, &FONT_XS, "SHELL Q", C_SUB);
+        if (mat == AERO_MAT_RIGID) str_cpy(num, "--", sizeof num);
+        else fmt_f2(num, tel->body_q1, 1, "");
+        cv_text_align(158, 48, 62, &FONT_XS, num,
+                      (p->body_q_scale < 0.98f || p->body_q_scale > 1.02f) ? C_AMBER : C_WHITE, 2);
+
+        cv_text(118, 63, &FONT_XS, "WAVE CL", C_SUB);
+        if (mat == AERO_MAT_RIGID) str_cpy(num, "INF", sizeof num);
+        else fmt_f2(num, tel->body_cl_ms, 0, "M/S");
+        cv_text_align(158, 63, 62, &FONT_XS, num, C_WHITE, 2);
+
+        cv_text(118, 78, &FONT_XS, "YIELD", C_SUB);
+        if (mat == AERO_MAT_RIGID) str_cpy(num, "0.00X", sizeof num);
+        else fmt_f2(num, tel->body_compliance, 2, "X");
+        cv_text_align(158, 78, 62, &FONT_XS, num, active ? C_GREEN : C_SUB, 2);
     }
-
-    cv_text_align(56, 17, 49, &FONT_XS, MAT_NAMES[mat],
-                  (mat == AERO_MAT_RIGID) ? C_SUB : sub_col, 2);
-    cv_text(10, 83, &FONT_XS, "125..8KHZ", C_SUB);
-
-    /* Right panel: real-time solved SI vibro-acoustic shell properties */
-    cv_rect(114, 14, 110, 79, C_CARD);
-    cv_line(114, 14, 223, 14, C_BORDER);
-    cv_line(114, 92, 223, 92, C_BORDER);
-
-    cv_text(118, 18, &FONT_XS, "MODE F1", C_SUB);
-    if (mat == AERO_MAT_RIGID) str_cpy(num, "OFF", sizeof num);
-    else fmt_f2(num, tel->body_f_hz[0], 0, "HZ");
-    cv_text_align(158, 18, 62, &FONT_XS, num, !body_subpage ? C_CYAN : C_WHITE, 2);
-
-    cv_text(118, 33, &FONT_XS, "MODE F2", C_SUB);
-    if (mat == AERO_MAT_RIGID) str_cpy(num, "OFF", sizeof num);
-    else fmt_f2(num, tel->body_f_hz[1], 0, "HZ");
-    cv_text_align(158, 33, 62, &FONT_XS, num, !body_subpage ? C_CYAN : C_WHITE, 2);
-
-    cv_text(118, 48, &FONT_XS, "SHELL Q", C_SUB);
-    if (mat == AERO_MAT_RIGID) str_cpy(num, "--", sizeof num);
-    else fmt_f2(num, tel->body_q1, 1, "");
-    cv_text_align(158, 48, 62, &FONT_XS, num,
-                  (p->body_q_scale < 0.98f || p->body_q_scale > 1.02f) ? C_AMBER : C_WHITE, 2);
-
-    cv_text(118, 63, &FONT_XS, "WAVE CL", C_SUB);
-    if (mat == AERO_MAT_RIGID) str_cpy(num, "INF", sizeof num);
-    else fmt_f2(num, tel->body_cl_ms, 0, "M/S");
-    cv_text_align(158, 63, 62, &FONT_XS, num, C_WHITE, 2);
-
-    cv_text(118, 78, &FONT_XS, "YIELD", C_SUB);
-    if (mat == AERO_MAT_RIGID) str_cpy(num, "0.00X", sizeof num);
-    else fmt_f2(num, tel->body_compliance, 2, "X");
-    cv_text_align(158, 78, 62, &FONT_XS, num,
-                  body_subpage ? C_AMBER : (active ? C_GREEN : C_SUB), 2);
 
     /* RMS meter bar */
     cv_rect(229, 14, 5, 80, C_CARD);
@@ -156,7 +406,7 @@ static void draw_body_canvas(const AeroTelemetry *tel, const AeroParams *p, floa
     }
 
     static const char *const BODY_SUB[3] = {
-        "1/3 MATERIAL", "2/3 SHELL & PLAY", "3/3 DUO & TUNING"
+        "1/3 BORE & HOLES", "2/3 SHELL MATERIAL", "3/3 VOICE & TUNING"
     };
     cv_text(6, 101, &FONT_XS, BODY_SUB[body_subpage < 3u ? body_subpage : 0u], sub_col);
     cv_text_align(112, 101, 122, &FONT_XS, "EDIT:PAGE SEL:PIPE", C_SUB, 2);
@@ -168,87 +418,181 @@ static void draw_phys_canvas(const AeroTelemetry *tel, const AeroParams *p, floa
     char num[20];
     cv_begin(240u, 114u, C_BG);
 
-    cv_text(6, 3, &FONT_XS, "JET DIPOLE", C_CYAN);
-    cv_text_align(114, 3, 110, &FONT_XS, "SI ACOUSTICS", C_SUB, 2);
+    uint16_t sub_col = (phys_subpage == 0u) ? C_CYAN : (phys_subpage == 1u ? C_AMBER : C_GREEN);
 
-    /* Left scope: live nonlinear jet-labium saturation curve -tanh(kh*eta - y0) */
-    cv_rect(6, 14, 103, 79, C_CARD);
-    cv_line(6, 14, 108, 14, C_BORDER);
-    cv_line(6, 92, 108, 92, C_BORDER);
-    cv_line(8, 53, 106, 53, C_WALL);
-    cv_line(57, 16, 57, 90, C_WALL);
+    if (phys_subpage == 2u) {
+        /* 3/3 ROOM & THERM: Acoustic radiation ports, stereo field & dynamic breath warmth */
+        cv_text(6, 3, &FONT_XS, "ROOM RADIATION", C_GREEN);
+        cv_text_align(114, 3, 110, &FONT_XS, "THERMAL & TOF", C_SUB, 2);
 
-    float kh   = clampf_ui(p->kh_gain, 0.35f, 2.50f);
-    float y0   = 0.72f * clampf_ui(p->labium_offset, -2.50f, 2.50f);
-    float turb = clampf_ui(p->turb_scale, 0.0f, 3.0f);
-    int32_t split_x = 57 + (int32_t)(clampf_ui((y0 / kh) * (48.0f / 3.2f), -45.0f, 45.0f));
-    cv_line(split_x, 48, split_x, 58, C_BORDER);
+        cv_rect(6, 14, 103, 79, C_CARD);
+        cv_line(6, 14, 108, 14, C_BORDER);
+        cv_line(6, 92, 108, 92, C_BORDER);
 
-    int32_t band_px = (int32_t)(turb * 5.0f + 0.5f);
-    uint16_t curve_col = phys_subpage ? C_AMBER : C_CYAN;
-    int32_t prev_x = 9, prev_y = 53;
-    for (int32_t px = 9; px <= 105; px++) {
-        float eta = (float)(px - 57) * (3.2f / 48.0f);
-        float arg = kh * eta - y0;
-        float val = -clampf_ui(0.76f * fast_tanh_ui(arg) + 0.44f * (arg / (1.8f + (arg >= 0.0f ? arg : -arg))), -1.0f, 1.0f);
-        int32_t py = 53 - (int32_t)(val * 31.0f);
-        if (band_px > 0 && ((px & 1) == 0)) {
-            int32_t b0 = py - band_px;
-            int32_t b1 = py + band_px;
-            if (b0 < 16) b0 = 16;
-            if (b1 > 90) b1 = 90;
-            cv_line(px, b0, px, b1, RGB(14, 42, 58));
+        float rmix = clampf_ui(p->rad_mix, 0.0f, 1.0f);
+        float st_f = clampf_ui((float)set.stereo_pct * 0.01f, 0.0f, 1.50f);
+        int32_t spread_px = (int32_t)(st_f * 26.0f + 0.5f);
+
+        /* Stereo listener stage cone from pipe center (57, 68) up to (57 +- spread, 27) */
+        cv_line(57, 26, 57, 68, C_WALL);
+        if (spread_px > 1) {
+            cv_line(57, 68, 57 - spread_px, 27, C_CYAN_DK);
+            cv_line(57, 68, 57 + spread_px, 27, C_CYAN_DK);
+            cv_line(57 - spread_px, 27, 57 + spread_px, 27, C_BORDER);
+            cv_text(53 - spread_px, 18, &FONT_XS, "L", C_SUB);
+            cv_text(55 + spread_px, 18, &FONT_XS, "R", C_SUB);
+        } else {
+            cv_text_align(42, 18, 30, &FONT_XS, "MONO", C_SUB, 1);
         }
-        if (px > 9) cv_line(prev_x, prev_y, px, py, curve_col);
-        prev_x = px;
-        prev_y = py;
+
+        /* Radiating wavefront arcs from Mouth Port (x=34) & Foot/Lattice Port (x=80) */
+        uint8_t has_port2 = (p->aperture_ratio > 0.02f || p->hole_lattice > 0.05f) ? 1u : 0u;
+        if (rmix > 0.04f) {
+            uint16_t wc1 = (rmix > 0.45f) ? C_CYAN : C_CYAN_DK;
+            for (int r = 6; r <= 18; r += 6) {
+                cv_line(34 - r / 2, 66 - r, 34 + r / 2, 66 - r, wc1);
+                cv_pset(34 - r / 2 - 1, 67 - r, wc1);
+                cv_pset(34 + r / 2 + 1, 67 - r, wc1);
+                if (has_port2) {
+                    uint16_t wc2 = (rmix > 0.45f) ? C_GREEN : RGB(18, 72, 42);
+                    cv_line(80 - r / 2, 66 - r, 80 + r / 2, 66 - r, wc2);
+                    cv_pset(80 - r / 2 - 1, 67 - r, wc2);
+                    cv_pset(80 + r / 2 + 1, 67 - r, wc2);
+                }
+            }
+        }
+
+        /* Top-down pipe body at y = 66..73 with mouth & foot acoustic ports */
+        cv_rect(26, 67, 62, 6, RGB(30, 52, 72));
+        cv_line(26, 66, 87, 66, C_BORDER);
+        cv_line(26, 73, 87, 73, C_BORDER);
+        cv_rect(32, 65, 5, 3, C_CYAN);
+        if (has_port2) cv_rect(78, 65, 5, 3, C_GREEN);
+        else           cv_line(87, 66, 87, 73, C_AMBER);
+
+        /* Virtual microphone marker sliding continuously from bore (y=70) to room (y=30) */
+        int32_t mic_y = 70 - (int32_t)(rmix * 40.0f + 0.5f);
+        cv_rect(54, mic_y - 3, 7, 7, C_BG);
+        cv_rect(55, mic_y - 2, 5, 5, (pipe_rms > 0.02f) ? C_GREEN : C_AMBER);
+        cv_pset(57, mic_y, C_WHITE);
+
+        const char *mic_lbl = (rmix < 0.15f) ? "BORE" : (rmix > 0.85f) ? "ROOM" : "BLEND";
+        cv_text(10, 82, &FONT_XS, mic_lbl, C_GREEN);
+        fmt_int(num, (int32_t)set.stereo_pct);
+        str_cpy(num + str_len(num), "%ST", sizeof num - str_len(num));
+        cv_text_align(60, 82, 45, &FONT_XS, num, (set.stereo_pct == 0u) ? C_SUB : C_CYAN, 2);
+
+        /* Right panel: real-time spatial TOF & breath-thermal SI readouts */
+        cv_rect(114, 14, 110, 79, C_CARD);
+        cv_line(114, 14, 223, 14, C_BORDER);
+        cv_line(114, 92, 223, 92, C_BORDER);
+
+        cv_text(118, 18, &FONT_XS, "MIC POS", C_SUB);
+        fmt_int(num, (int32_t)(rmix * 100.0f + 0.5f));
+        str_cpy(num + str_len(num), "%", sizeof num - str_len(num));
+        cv_text_align(154, 18, 66, &FONT_XS, num, C_GREEN, 2);
+
+        cv_text(118, 33, &FONT_XS, "TOF LAG", C_SUB);
+        float c_ms = (tel->c_sound_ms > 100.0f) ? tel->c_sound_ms : 343.2f;
+        float tof_ms = (has_port2 && st_f > 0.01f) ? ((tel->cav_len_mm / c_ms) * st_f) : 0.0f;
+        fmt_f2(num, tof_ms, 2, "MS");
+        cv_text_align(154, 33, 66, &FONT_XS, num, (tof_ms > 0.05f) ? C_CYAN : C_SUB, 2);
+
+        cv_text(118, 48, &FONT_XS, "CAV DC", C_SUB);
+        fmt_f2(num, tel->cav_bias_pa, 0, "PA");
+        cv_text_align(154, 48, 66, &FONT_XS, num,
+                      (tel->cav_bias_pa > 2.0f || tel->cav_bias_pa < -2.0f) ? C_CYAN : C_WHITE, 2);
+
+        cv_text(118, 63, &FONT_XS, "BORE T", C_SUB);
+        fmt_f2(num, tel->eff_temp_c, 1, "C");
+        cv_text_align(154, 63, 66, &FONT_XS, num, (p->breath_warmth > 0.02f) ? C_AMBER : C_WHITE, 2);
+
+        cv_text(118, 78, &FONT_XS, "SOUND C", C_SUB);
+        fmt_f2(num, tel->c_sound_ms, 1, "M/S");
+        cv_text_align(154, 78, 66, &FONT_XS, num, C_WHITE, 2);
+    } else {
+        cv_text(6, 3, &FONT_XS, "JET DIPOLE", C_CYAN);
+        cv_text_align(114, 3, 110, &FONT_XS, "SI ACOUSTICS", C_SUB, 2);
+
+        /* Left scope: live C3-smooth Bickley sech^2 + entrainment jet-labium curve */
+        cv_rect(6, 14, 103, 79, C_CARD);
+        cv_line(6, 14, 108, 14, C_BORDER);
+        cv_line(6, 92, 108, 92, C_BORDER);
+        cv_line(8, 53, 106, 53, C_WALL);
+        cv_line(57, 16, 57, 90, C_WALL);
+
+        float kh   = clampf_ui(p->kh_gain, 0.35f, 2.50f);
+        float y0   = 0.72f * clampf_ui(p->labium_offset, -2.50f, 2.50f);
+        float turb = clampf_ui(p->turb_scale, 0.0f, 3.0f);
+        int32_t split_x = 57 + (int32_t)(clampf_ui((y0 / kh) * (48.0f / 3.2f), -45.0f, 45.0f));
+        cv_line(split_x, 48, split_x, 58, C_BORDER);
+
+        int32_t band_px = (int32_t)(turb * 5.0f + 0.5f);
+        uint16_t curve_col = phys_subpage ? C_AMBER : C_CYAN;
+        int32_t prev_x = 9, prev_y = 53;
+        for (int32_t px = 9; px <= 105; px++) {
+            float eta = (float)(px - 57) * (3.2f / 48.0f);
+            float arg = kh * eta - y0;
+            float val = -(0.82f * fast_tanh_ui(1.06f * arg) + 0.18f * fast_tanh_ui(0.38f * arg));
+            int32_t py = 53 - (int32_t)(val * 31.0f);
+            if (band_px > 0 && ((px & 1) == 0)) {
+                int32_t b0 = py - band_px;
+                int32_t b1 = py + band_px;
+                if (b0 < 16) b0 = 16;
+                if (b1 > 90) b1 = 90;
+                cv_line(px, b0, px, b1, RGB(14, 42, 58));
+            }
+            if (px > 9) cv_line(prev_x, prev_y, px, py, curve_col);
+            prev_x = px;
+            prev_y = py;
+        }
+
+        const char *gas_lbl = (p->gas_rho < 0.45f) ? "HELIUM"
+                            : (p->gas_rho < 0.95f) ? "LIGHT"
+                            : (p->gas_rho <= 1.45f) ? "AIR"
+                            : (p->gas_rho <= 2.05f) ? "CO2" : "HEAVY";
+        cv_text_align(64, 18, 41, &FONT_XS, gas_lbl,
+                      (p->gas_rho < 0.95f || p->gas_rho > 1.45f) ? C_AMBER : C_SUB, 2);
+
+        fmt_f2(num, p->vc_ratio, 2, "VC");
+        cv_text(10, 82, &FONT_XS, num, C_SUB);
+
+        float eta_cur = clampf_ui(tel->eta_disp, -3.2f, 3.2f);
+        float eta_raw = eta_cur + y0;
+        int32_t dx = 57 + (int32_t)(clampf_ui((eta_raw / kh) * (48.0f / 3.2f), -46.0f, 46.0f));
+        float cur_v = -(0.82f * fast_tanh_ui(1.06f * eta_cur) + 0.18f * fast_tanh_ui(0.38f * eta_cur));
+        int32_t dy = 53 - (int32_t)(cur_v * 31.0f);
+        uint16_t dc = (pipe_rms > 0.02f) ? C_GREEN : ((p->breath_pa > 0.05f) ? C_AMBER : C_SUB);
+        cv_rect(dx - 2, dy - 2, 5, 5, dc);
+        cv_pset(dx, dy, C_WHITE);
+
+        /* Right panel: real-time SI acoustic quantities solved by the DSP */
+        cv_rect(114, 14, 110, 79, C_CARD);
+        cv_line(114, 14, 223, 14, C_BORDER);
+        cv_line(114, 92, 223, 92, C_BORDER);
+
+        cv_text(118, 18, &FONT_XS, "JET LAG", C_SUB);
+        fmt_f2(num, tel->jet_delay_ms, 2, "MS");
+        cv_text_align(154, 18, 66, &FONT_XS, num, phys_subpage ? C_AMBER : C_WHITE, 2);
+
+        cv_text(118, 33, &FONT_XS, "FLUE H", C_SUB);
+        fmt_f2(num, tel->flue_h_mm, 2, "MM");
+        cv_text_align(154, 33, 66, &FONT_XS, num, !phys_subpage ? C_CYAN : C_WHITE, 2);
+
+        cv_text(118, 48, &FONT_XS, "IMP Z0", C_SUB);
+        fmt_f2(num, tel->z_c_mpa, 2, "MPA");
+        cv_text_align(154, 48, 66, &FONT_XS, num, C_WHITE, 2);
+
+        cv_text(118, 63, &FONT_XS, "SOUND C", C_SUB);
+        fmt_f2(num, tel->c_sound_ms, 1, "M/S");
+        cv_text_align(160, 63, 60, &FONT_XS, num,
+                      (p->air_temp_c < 19.5f || p->air_temp_c > 20.5f) ? C_AMBER : C_WHITE, 2);
+
+        cv_text(118, 78, &FONT_XS, "JET RE", C_SUB);
+        fmt_int(num, (int32_t)(tel->reynolds + 0.5f));
+        cv_text_align(154, 78, 66, &FONT_XS, num,
+                      (tel->reynolds >= 150.0f) ? C_GREEN : C_SUB, 2);
     }
-
-    const char *gas_lbl = (p->gas_rho < 0.45f) ? "HELIUM"
-                        : (p->gas_rho < 0.95f) ? "LIGHT"
-                        : (p->gas_rho <= 1.45f) ? "AIR"
-                        : (p->gas_rho <= 2.05f) ? "CO2" : "HEAVY";
-    cv_text_align(64, 18, 41, &FONT_XS, gas_lbl,
-                  (p->gas_rho < 0.95f || p->gas_rho > 1.45f) ? C_AMBER : C_SUB, 2);
-
-    fmt_f2(num, p->vc_ratio, 2, "VC");
-    cv_text(10, 82, &FONT_XS, num, C_SUB);
-
-    float eta_cur = clampf_ui(tel->eta_disp, -3.2f, 3.2f);
-    float eta_raw = eta_cur + y0;
-    int32_t dx = 57 + (int32_t)(clampf_ui((eta_raw / kh) * (48.0f / 3.2f), -46.0f, 46.0f));
-    float cur_v = -clampf_ui(0.76f * fast_tanh_ui(eta_cur) + 0.44f * (eta_cur / (1.8f + (eta_cur >= 0.0f ? eta_cur : -eta_cur))), -1.0f, 1.0f);
-    int32_t dy = 53 - (int32_t)(cur_v * 31.0f);
-    uint16_t dc = (pipe_rms > 0.02f) ? C_GREEN : ((p->breath_pa > 0.05f) ? C_AMBER : C_SUB);
-    cv_rect(dx - 2, dy - 2, 5, 5, dc);
-    cv_pset(dx, dy, C_WHITE);
-
-    /* Right panel: real-time SI acoustic quantities solved by the DSP */
-    cv_rect(114, 14, 110, 79, C_CARD);
-    cv_line(114, 14, 223, 14, C_BORDER);
-    cv_line(114, 92, 223, 92, C_BORDER);
-
-    cv_text(118, 18, &FONT_XS, "JET LAG", C_SUB);
-    fmt_f2(num, tel->jet_delay_ms, 2, "MS");
-    cv_text_align(154, 18, 66, &FONT_XS, num, phys_subpage ? C_AMBER : C_WHITE, 2);
-
-    cv_text(118, 33, &FONT_XS, "FLUE H", C_SUB);
-    fmt_f2(num, tel->flue_h_mm, 2, "MM");
-    cv_text_align(154, 33, 66, &FONT_XS, num, !phys_subpage ? C_CYAN : C_WHITE, 2);
-
-    cv_text(118, 48, &FONT_XS, "IMP Z0", C_SUB);
-    fmt_f2(num, tel->z_c_mpa, 2, "MPA");
-    cv_text_align(154, 48, 66, &FONT_XS, num, C_WHITE, 2);
-
-    cv_text(118, 63, &FONT_XS, "SOUND C", C_SUB);
-    fmt_f2(num, tel->c_sound_ms, 1, "M/S");
-    cv_text_align(160, 63, 60, &FONT_XS, num,
-                  (p->air_temp_c < 19.5f || p->air_temp_c > 20.5f) ? C_AMBER : C_WHITE, 2);
-
-    cv_text(118, 78, &FONT_XS, "JET RE", C_SUB);
-    fmt_int(num, (int32_t)(tel->reynolds + 0.5f));
-    cv_text_align(154, 78, 66, &FONT_XS, num,
-                  (tel->reynolds >= 150.0f) ? C_GREEN : C_SUB, 2);
 
     /* RMS meter bar */
     cv_rect(229, 14, 5, 80, C_CARD);
@@ -257,8 +601,10 @@ static void draw_phys_canvas(const AeroTelemetry *tel, const AeroParams *p, floa
         cv_rect(230, 93 - meter_h, 3, meter_h, (out_rms > 0.35f) ? C_AMBER : C_GREEN);
     }
 
-    cv_text(6, 101, &FONT_XS, phys_subpage ? "2/2 LOSS & GAS" : "1/2 JET & VORTEX",
-            phys_subpage ? C_AMBER : C_CYAN);
+    static const char *const PHYS_SUB[3] = {
+        "1/3 JET & VORTEX", "2/3 LOSS & MEDIUM", "3/3 ROOM & THERM"
+    };
+    cv_text(6, 101, &FONT_XS, PHYS_SUB[phys_subpage < 3u ? phys_subpage : 0u], sub_col);
     cv_text_align(120, 101, 114, &FONT_XS, "FX:PAGE  SEL:PIPE", C_SUB, 2);
 
     cv_blit(0u, 15u);

@@ -47,7 +47,7 @@ using a custom integer scanline triangle/quad rasterizer (`cv_fill_tri`, `cv_fil
 - **Windway Block & Flue Exit (`WINDWAY`):** Scales flue channel thickness with `flue_scale` and animates an incoming cyan breath arrow when blowing pressure rises.
 - **Voicing Window & Beveled Labium Wedge (`VOICING`):** Window cut-up gap widens physically with `window_mm` (`3..12 mm`), while the beveled labium wedge shifts vertically with `labium_offset` (`[-2.50, +2.50]`).
 - **Live Jet Deflection & Split Trajectory:** Draws the green/amber air-jet sheet shooting across the window and deflecting above/into the bore according to live `tel->eta_disp`, with orange turbulence vectors at the labium edge.
-- **Bore Chamber (`VOLUME`) & Wall Shell:** Length scales logarithmically/proportionally with carved `cav_len_mm`, cross-section scales with `bore_diam_mm` (morphing visibly between stubby wide ocarina/gourd chambers and long slender cylindrical flutes), and outer wall thickness scales with `wall_thick_mm`.
+- **Bore Chamber (`VOLUME`), Taper, Cork & Tonehole:** Length scales with carved `cav_len_mm`, cross-section scales with `bore_diam_mm` and `bore_taper` (visibly tapering closed conical `GEMSHORN` horns, inverse-conical `RECORDER` bores, flared `SHAKU` bells, and narrow-necked `BOTTLE` chambers), transverse flutes slide in an internal brown **headjoint cork plug** (`embouchure > 0.60`), and open-hole woodwinds smoothly widen a **roof tonehole** upstream of the foot (`hole_lattice > 0.04`).
 - **Far-End Port 2 (`CLOSED` vs. `OPENING`):** Renders a solid end-wall when `aperture_ratio == 0`, progressively opening the right-hand bore aperture with radiating acoustic wave arcs as `K1 OPENING` turns up toward `1.00`.
 - **Plain-English Acoustic Readouts:** Below the 3D model, three clear readouts replace earlier cryptic labels: **`BORE L*D`** (`mm`), **`STROUHAL`** (`0.25 SWEET` in green inside hydrodynamic Stage I, shifting to amber `UNDER`/`OVER` when underblown or overblowing), and **`JET SPEED`** (`m/s`).
 
@@ -56,28 +56,30 @@ using a custom integer scanline triangle/quad rasterizer (`cv_fill_tri`, `cv_fil
 ## 3. Real-Time Scopes Across Synthesis, Physics & Groove Pages
 
 <p align="center">
-  <img src="images/page-body.png" width="250" alt="Shell Formants Scope" />
-  <img src="images/page-phys.png" width="250" alt="Jet Dipole Physics Scope" />
-  <img src="images/page-seq.png" width="250" alt="2-Voice Sequencer Grid" />
+  <img src="images/page-phys-bore.png" width="230" alt="Bore Topology Cross-Section Scope (EDIT 1/3)" />
+  <img src="images/page-body.png" width="230" alt="Shell Formants Scope (EDIT 2/3)" />
+  <img src="images/page-phys.png" width="230" alt="Jet Dipole Physics Scope (FX 1/3)" />
+  <img src="images/page-fx-room.png" width="230" alt="Room Radiation & Thermal Scope (FX 3/3)" />
 </p>
 
-Pressing any mode button (`EDIT`, `ENV`, `LFO`, `FX`, `ARP`, `SEQ`) jumps to that mode; **pressing the active mode button again cycles its subpages** (color-coded `CYAN` $\to$ `AMBER` $\to$ `GREEN` in the knob bar so you always know which layer `K1`–`K4` control):
+Pressing any mode button (`EDIT`, `ENV`, `LFO`, `FX`, `ARP`, `SEQ`, `GLO`) jumps to that mode; **pressing the active mode button again cycles its subpages** (color-coded `CYAN` $\to$ `AMBER` $\to$ `GREEN` in the knob bar so you always know which layer `K1`–`K4` control):
 
 | Panel Button | Page (`PG`) | Subpages & Live Scope Visualization | `K1` / `K2` / `K3` / `K4` Controls |
 | :--- | :--- | :--- | :--- |
 | **`HOME`** | **`BORE`** | 3D isometric cutaway aerophone + Strouhal/Jet telemetry | `OPENING` · `WINDOW` · `BORE DIAM` · `VOICING` |
-| **`EDIT`** | **`BODY`** (`1/3`) | 6-octave (`125 Hz..8 kHz`) 4-mode shell curve + live `F1..F4` excitation bars + dual voice `Hz` cursors + SI material table | `MATERIAL` · `FORMANT` · `RING / Q` · `BODY MIX` |
-| **`EDIT`** | **`BODY`** (`2/3`) | Same live shell spectrum (amber accent) | `WALL THK` · `MIC POS` · `ARTICUL` · `VEL SENS` |
-| **`EDIT`** | **`BODY`** (`3/3`) | Same live shell spectrum (green accent) | `MODE` (`DUO/LAYER/MONO`) · `TUNE SEMI` · `FINE TUNE` · `COPY PIPE` |
+| **`EDIT`** | **`EDIT`** (`1/3`) | Anchored double-walled longitudinal `BORE TOPOLOGY` cross-section (continuous fipple $\to$ rim $\to$ cork + embouchure chimney, Hermite bottle neck, 4-section taper, 3-hole lattice & standing-wave glow) + `CUTOFF`, `CORK L`, `BORE L`, `HEAD D`, `FOOT D` | `TAPER` · `TONEHOLE` · `EMBOUCH` · `WALL THK` |
+| **`EDIT`** | **`EDIT`** (`2/3`) | 6-octave (`125 Hz..8 kHz`) 4-mode `SHELL FORMANTS` curve + live `F1..F4` excitation bars + dual voice `Hz` cursors + SI material table | `MATERIAL` · `FORMANT` · `RING / Q` · `BODY MIX` |
+| **`EDIT`** | **`EDIT`** (`3/3`) | Same live 4-mode shell spectrum & dual voice pitch cursors (green accent) | `MODE` (`DUO/LAYER/MONO`) · `ARTICUL` · `TUNE SEMI` · `FINE TUNE` |
 | **`ENV`** | **`ENV`** | Exponential ADSR pressure curve (`PK Pa`, `SUS Pa`) with live dual-voice (`Pipe 1` green, `Pipe 2` cyan) playheads | `ATTACK` · `DECAY` · `SUSTAIN` · `RELEASE` |
 | **`LFO`** | **`LFO`** (`1/3`) | Envelope-shaped LFO waveform preview (including smooth sub-`5 ms` delay/attack curves without jumping to zero) + live playhead | `RATE` · `DEPTH` · `SHAPE` · `DELAY` |
 | **`LFO`** | **`LFO`** (`2/3`) | LFO Delay + ADSR envelope curve & live stage playhead | `LFO ATK` · `LFO DEC` · `LFO SUS` · `LFO REL` |
 | **`LFO`** | **`LFO`** (`3/3`) | Dual Modulation Matrix (`LFO*ADSR` & `ADSR ENV`) with live bipolar/unipolar deflection bars | `LFO DEST` · `LFO DEPTH` · `ENV DEST` · `ENV AMT` |
-| **`FX`** | **`PHYS`** (`1/2`) | Bickley + skirt jet dipole S-curve with live operating-point dot (`eta_disp`) + `JET LAG`, `FLUE H`, `IMP Z0`, `SOUND C`, `JET RE` | `TURBULENCE` · `FLUE SLIT` · `VORTEX` · `KH GAIN` |
-| **`FX`** | **`PHYS`** (`2/2`) | Same live jet dipole & SI acoustics panel (amber accent) | `DAMPING` · `JET CONV` · `GAS DENS` · `AIR TEMP` |
+| **`FX`** | **`FX`** (`1/3`) | $C^3$ Bickley jet dipole S-curve with live operating-point dot (`eta_disp`) + `JET LAG`, `FLUE H`, `IMP Z0`, `SOUND C`, `JET RE` | `TURBULENCE` · `FLUE SLIT` · `VORTEX` · `KH GAIN` |
+| **`FX`** | **`FX`** (`2/3`) | Same live jet dipole & SI acoustics panel (amber accent) | `DAMPING` · `JET CONV` · `GAS DENS` · `AIR TEMP` |
+| **`FX`** | **`FX`** (`3/3`) | Top-down `ROOM RADIATION` stage scope (mouth & foot port wavefronts, continuous near/room mic position, `0..150%` stereo spread) + `MIC POS`, `TOF LAG`, `CAV DC`, `BORE T`, `SOUND C` | `MIC POS` · `STEREO` · `WARMTH` · `RESET FX` |
 | **`ARP`** | **`ARP`** (`1/2..2/2`) | Live held-chord note pillars, step order, gate bar & clock lock | `1/2`: `RATE` · `DIRECTION` · `RANGE` · `GATE`<br>`2/2`: `SWING` · `HOLD` · `BPM` · `CLOCK` |
-| **`SEQ`** | **`SEQ`** (`1/5..5/5`) | `4x4` 16-step bank view (`B1..B8`) showing stacked `Pipe 1` (green) & `Pipe 2` (cyan) notes, ties `T`, P-lock badges, and playhead | `1/5`: `STEP/PLAY` · `NOTE` · `LENGTH` · `BPM`<br>`2/5`: `VEL` · `GATE` · `PROB` · `TIE`<br>`3/5`: `SWING` · `CLICK` · `COUNT IN` · `LEN`<br>`4/5`: Acoustic P-Lock editor · `5/5`: Pattern Actions |
-| **`GLO`** | **`GLO`** | Bore cutaway + live **`ISR CPU` (`us`)** hardware profiling readout | `MIDI CH` · `BREATH` · `VIBRATO` · `ISR CPU` |
+| **`SEQ`** | **`SEQ`** (`1/5..5/5`) | `4x4` 16-step bank view (`B1..B8`) showing stacked `Pipe 1` (green) & `Pipe 2` (cyan) notes, ties `T`, P-lock badges, and playhead | `1/5`: `STEP/PLAY` · `NOTE` · `LENGTH` · `BPM`<br>`2/5`: `VEL` · `GATE` · `PROB` · `TIE`<br>`3/5`: `SWING` · `CLICK` · `COUNT IN` · `LEN`<br>`4/5`: Acoustic P-Lock editor · `5/5`: Sync / MIDI Out |
+| **`GLO`** | **`GLO 1` / `2`** | Bore cutaway + live **`ISR CPU` (`us`)** hardware profiling readout | `1/2`: `MIDI CH` · `BREATH` · `VIBRATO` · `ISR CPU`<br>`2/2`: `VEL SENS` · `EDIT PIPE` · `COPY PIPE` · `ISR CPU` |
 
 ---
 

@@ -93,7 +93,7 @@ static void draw_header(uint32_t page, int8_t oct, uint8_t hold, uint8_t ch, uin
     }
     cv_text_align(4, 3, 78, &FONT_XS, b, pc, 0);
 
-    static const char *const PG[9] = {"BORE", "BODY", "ENV", "LFO", "PHYS", "ARP", "SEQ", "GLO", "ACT"};
+    static const char *const PG[9] = {"BORE", "EDIT", "ENV", "LFO", "FX", "ARP", "SEQ", "GLO", "ACT"};
     if (grv_writing) {
         cv_text_align(84, 3, 42, &FONT_XS, "REC", C_AMBER, 1);
     } else if (hold) {
@@ -106,6 +106,9 @@ static void draw_header(uint32_t page, int8_t oct, uint8_t hold, uint8_t ch, uin
         cv_text_align(84, 3, 42, &FONT_XS, "LAYER", C_GREEN, 1);
     } else if (page == PAGE_BORE && set.voice_mode == VMODE_MONO) {
         cv_text_align(84, 3, 42, &FONT_XS, "MONO", C_AMBER, 1);
+    } else if (page == PAGE_GLO) {
+        cv_text_align(84, 3, 42, &FONT_XS, glo_subpage ? "GLO 2" : "GLO 1",
+                      glo_subpage ? C_AMBER : C_GREEN, 1);
     } else {
         cv_text_align(84, 3, 42, &FONT_XS, PG[page < 9u ? page : 0u],
                       (page == PAGE_PHYS || page == PAGE_BODY || page == PAGE_LFO) ? C_CYAN : C_SUB, 1);
@@ -162,9 +165,11 @@ static void draw_bore_canvas(const AeroTelemetry *tel, const AeroParams *p, floa
     if (x_end_in < x_bev + 14.0f) x_end_in = x_bev + 14.0f;
     float x_end_out = x_end_in + t_wall;
 
-    /* Vertical & depth coordinates driven physically by bore_scale (pipe ~0.85 vs vessel ~2.1) */
+    /* Vertical & depth coordinates driven physically by bore_scale, bore_taper & neck constriction */
     float flue_vis     = clampf_ui((p->flue_scale > 0.1f) ? p->flue_scale : 1.0f, 0.55f, 1.65f);
     float bore_sc      = clampf_ui((p->bore_scale > 0.1f) ? p->bore_scale : 1.0f, 0.50f, 2.60f);
+    float taper_vis    = clampf_ui((p->bore_taper > 0.05f) ? p->bore_taper : 1.0f, 0.25f, 2.20f);
+    float neck_vis     = (p->neck_ratio > 0.05f) ? clampf_ui(p->neck_ratio, 0.35f, 1.0f) : 1.0f;
     float belly_u      = clampf_ui((bore_sc - 0.80f) * 0.68f, 0.0f, 1.0f);
     float z_ww_top0    = +3.2f, z_ww_bot0 = -3.2f;
     float z_ww_top1    = +1.5f * flue_vis, z_ww_bot1 = -1.5f * flue_vis;
@@ -172,8 +177,13 @@ static void draw_bore_canvas(const AeroTelemetry *tel, const AeroParams *p, floa
     float z_top_out    = z_cav_top + t_wall;
     float z_mp_bot_in  = -9.5f;
     float z_mp_bot_out = z_mp_bot_in - t_wall;
-    float z_cav_bot    = -clampf_ui(9.0f + belly_u * 12.0f, 8.0f, 22.0f);
-    float z_bot_out    = z_cav_bot - t_wall;
+    float z_cav_bot0   = -clampf_ui(9.0f + belly_u * 12.0f, 8.0f, 22.0f);
+    float z_cav_bot    = (neck_vis < 0.95f) ? (z_cav_bot0 * (0.45f + 0.55f * neck_vis)) : z_cav_bot0;
+    float h_head       = z_cav_top - z_cav_bot0;
+    float h_foot       = clampf_ui(h_head * (0.35f + 0.65f * taper_vis), 5.0f, 28.5f);
+    float z_cav_bot_end = z_cav_top - h_foot;
+    float z_bot_out     = z_cav_bot - t_wall;
+    float z_bot_out_end = z_cav_bot_end - t_wall;
     float voic         = clampf_ui(p->labium_offset, -2.50f, 2.50f);
     float z_edge       = (voic >= 0.0f)
                        ? ((voic * 0.40f) * (z_top_out - 1.0f))
@@ -182,17 +192,20 @@ static void draw_bore_canvas(const AeroTelemetry *tel, const AeroParams *p, floa
 
     /* Half-section depths from y = 0 cut plane into the solid back half (y > 0) */
     float d_mp_in  = 10.0f, d_mp_out = d_mp_in + t_wall;
-    float d_in     = clampf_ui(9.5f + belly_u * 7.5f, 8.5f, 18.0f);
-    float d_out    = d_in + t_wall;
+    float d_in0    = clampf_ui(9.5f + belly_u * 7.5f, 8.5f, 18.0f);
+    float d_in     = (neck_vis < 0.95f) ? clampf_ui(d_in0 * (0.50f + 0.50f * neck_vis), 6.5f, 18.0f) : d_in0;
+    float d_in_end = clampf_ui(d_in0 * (0.45f + 0.55f * taper_vis), 5.0f, 20.0f);
+    float d_out     = d_in + t_wall;
+    float d_out_end = d_in_end + t_wall;
 
     /* Right-end acoustic OPENING (solid closed wall at 0.00, finger-hole -> open pipe up to 1.00) */
     int is_closed   = (alpha <= 0.0005f);
     int has_baffle  = (!is_closed && alpha < 0.96f);
     float open_frac = is_closed ? 0.0f : clampf_ui(0.14f + 0.86f * sqrtf_approx_ui(alpha), 0.16f, 1.0f);
-    float z_mid     = 0.5f * (z_cav_top + z_cav_bot);
-    float h_half    = 0.5f * (z_cav_top - z_cav_bot);
+    float z_mid     = 0.5f * (z_cav_top + z_cav_bot_end);
+    float h_half    = 0.5f * (z_cav_top - z_cav_bot_end);
     float z_op_top  = has_baffle ? (z_mid + open_frac * h_half) : z_cav_top;
-    float z_op_bot  = has_baffle ? (z_mid - open_frac * h_half) : z_cav_bot;
+    float z_op_bot  = has_baffle ? (z_mid - open_frac * h_half) : z_cav_bot_end;
 
     /* Distinct directional CAD lighting + acoustic glow + damping material tint */
     int32_t glow = (int32_t)(clampf_ui(pipe_rms * 2.5f, 0.0f, 1.0f) * 52.0f);
@@ -206,45 +219,55 @@ static void draw_bore_canvas(const AeroTelemetry *tel, const AeroParams *p, floa
     uint16_t c_cut_fill  = RGB(42 + warm, 74 - warm / 4, 100 - warm);
     uint16_t c_cut_line  = (loss > 0.55f) ? C_AMBER : C_CYAN;
 
-    /* ---- Layer 1 & 2: Interior Back Wall (y = d_in, facing -y) */
+    /* ---- Layer 1 & 2: Interior Back Wall (y = d_in -> d_in_end, facing -y) */
     cv_fill_quad(iso_pt(x0, d_mp_in, z_ww_top0), iso_pt(x_flue, d_mp_in, z_ww_top1),
                  iso_pt(x_flue, d_mp_in, z_ww_bot1), iso_pt(x0, d_mp_in, z_ww_bot0), RGB(8, 16, 26));
     cv_fill_quad(iso_pt(x_flue, d_mp_in, z_top_out), iso_pt(x_edge, d_in, z_top_out),
                  iso_pt(x_edge, d_in, z_cav_bot), iso_pt(x_flue, d_mp_in, z_mp_bot_in), c_int_back);
-    cv_fill_quad(iso_pt(x_edge, d_in, z_cav_top), iso_pt(x_end_in, d_in, z_cav_top),
-                 iso_pt(x_end_in, d_in, z_cav_bot), iso_pt(x_edge, d_in, z_cav_bot), c_int_back);
+    cv_fill_quad(iso_pt(x_edge, d_in, z_cav_top), iso_pt(x_end_in, d_in_end, z_cav_top),
+                 iso_pt(x_end_in, d_in_end, z_cav_bot_end), iso_pt(x_edge, d_in, z_cav_bot), c_int_back);
     cv_fill_quad(iso_pt(x_edge, d_in, z_top_out), iso_pt(x_bev, d_in, z_top_out),
                  iso_pt(x_bev, d_in, z_cav_top), iso_pt(x_edge, d_in, z_edge), RGB(16, 30, 46));
 
-    /* ---- Layer 3: Interior Floors (facing +z) */
+    /* Smoothly sliding upstream headjoint cork plug when embouchure > 0.60 */
+    float cork_u = clampf_ui((p->embouchure - 0.60f) * (1.0f / 0.40f), 0.0f, 1.0f);
+    if (cork_u > 0.02f) {
+        float xc1 = x_flue - 9.5f + 6.0f * cork_u;
+        float xc0 = xc1 - (1.5f + 5.0f * cork_u);
+        cv_fill_quad(iso_pt(xc0, d_mp_in * 0.9f, z_mp_bot_in + 5.0f), iso_pt(xc1, d_mp_in * 0.9f, z_mp_bot_in + 5.0f),
+                     iso_pt(xc1, 0.0f, z_mp_bot_in + 0.5f), iso_pt(xc0, 0.0f, z_mp_bot_in + 0.5f), RGB(112, 74, 28));
+        cv_line_p(iso_pt(xc1, d_mp_in * 0.9f, z_mp_bot_in + 5.0f), iso_pt(xc1, 0.0f, z_mp_bot_in + 0.5f), C_AMBER);
+    }
+
+    /* ---- Layer 3: Interior Floors (facing +z, tapered z_cav_bot -> z_cav_bot_end) */
     cv_fill_quad(iso_pt(x0, d_mp_in, z_ww_bot0), iso_pt(x_flue, d_mp_in, z_ww_bot1),
                  iso_pt(x_flue, 0.0f, z_ww_bot1), iso_pt(x0, 0.0f, z_ww_bot0), RGB(14, 26, 40));
     cv_fill_quad(iso_pt(x_flue, d_mp_in, z_mp_bot_in), iso_pt(x_edge, d_in, z_cav_bot),
                  iso_pt(x_edge, 0.0f, z_cav_bot), iso_pt(x_flue, 0.0f, z_mp_bot_in), c_int_floor);
-    cv_fill_quad(iso_pt(x_edge, d_in, z_cav_bot), iso_pt(x_end_in, d_in, z_cav_bot),
-                 iso_pt(x_end_in, 0.0f, z_cav_bot), iso_pt(x_edge, 0.0f, z_cav_bot), c_int_floor);
+    cv_fill_quad(iso_pt(x_edge, d_in, z_cav_bot), iso_pt(x_end_in, d_in_end, z_cav_bot_end),
+                 iso_pt(x_end_in, 0.0f, z_cav_bot_end), iso_pt(x_edge, 0.0f, z_cav_bot), c_int_floor);
     cv_line_p(iso_pt(x_flue, d_mp_in, z_mp_bot_in), iso_pt(x_edge, d_in, z_cav_bot), RGB(5, 12, 20));
-    cv_line_p(iso_pt(x_edge, d_in, z_cav_bot), iso_pt(x_end_in, d_in, z_cav_bot), RGB(5, 12, 20));
+    cv_line_p(iso_pt(x_edge, d_in, z_cav_bot), iso_pt(x_end_in, d_in_end, z_cav_bot_end), RGB(5, 12, 20));
 
     /* ---- Layer 4: Right End-Wall & 3D Acoustic OPENING (x = x_end_in, facing -x) */
     if (is_closed) {
-        cv_fill_quad(iso_pt(x_end_in, d_in, z_cav_top), iso_pt(x_end_in, 0.0f, z_cav_top),
-                     iso_pt(x_end_in, 0.0f, z_cav_bot), iso_pt(x_end_in, d_in, z_cav_bot), c_int_end);
-        cv_line_p(iso_pt(x_end_in, d_in, z_cav_top), iso_pt(x_end_in, d_in, z_cav_bot), RGB(5, 12, 20));
+        cv_fill_quad(iso_pt(x_end_in, d_in_end, z_cav_top), iso_pt(x_end_in, 0.0f, z_cav_top),
+                     iso_pt(x_end_in, 0.0f, z_cav_bot_end), iso_pt(x_end_in, d_in_end, z_cav_bot_end), c_int_end);
+        cv_line_p(iso_pt(x_end_in, d_in_end, z_cav_top), iso_pt(x_end_in, d_in_end, z_cav_bot_end), RGB(5, 12, 20));
     } else {
-        cv_fill_quad(iso_pt(x_end_in, d_in, z_op_top), iso_pt(x_end_in, 0.0f, z_op_top),
-                     iso_pt(x_end_in, 0.0f, z_op_bot), iso_pt(x_end_in, d_in, z_op_bot), RGB(4, 8, 14));
-        cv_fill_quad(iso_pt(x_end_in, d_in, z_op_bot), iso_pt(x_end_out, d_in, z_op_bot),
+        cv_fill_quad(iso_pt(x_end_in, d_in_end, z_op_top), iso_pt(x_end_in, 0.0f, z_op_top),
+                     iso_pt(x_end_in, 0.0f, z_op_bot), iso_pt(x_end_in, d_in_end, z_op_bot), RGB(4, 8, 14));
+        cv_fill_quad(iso_pt(x_end_in, d_in_end, z_op_bot), iso_pt(x_end_out, d_in_end, z_op_bot),
                      iso_pt(x_end_out, 0.0f, z_op_bot), iso_pt(x_end_in, 0.0f, z_op_bot), RGB(22, 42, 60));
         if (has_baffle) {
-            cv_fill_quad(iso_pt(x_end_in, d_in, z_cav_top), iso_pt(x_end_in, 0.0f, z_cav_top),
-                         iso_pt(x_end_in, 0.0f, z_op_top), iso_pt(x_end_in, d_in, z_op_top), c_int_end);
-            cv_fill_quad(iso_pt(x_end_in, d_in, z_op_bot), iso_pt(x_end_in, 0.0f, z_op_bot),
-                         iso_pt(x_end_in, 0.0f, z_cav_bot), iso_pt(x_end_in, d_in, z_cav_bot), c_int_end);
+            cv_fill_quad(iso_pt(x_end_in, d_in_end, z_cav_top), iso_pt(x_end_in, 0.0f, z_cav_top),
+                         iso_pt(x_end_in, 0.0f, z_op_top), iso_pt(x_end_in, d_in_end, z_op_top), c_int_end);
+            cv_fill_quad(iso_pt(x_end_in, d_in_end, z_op_bot), iso_pt(x_end_in, 0.0f, z_op_bot),
+                         iso_pt(x_end_in, 0.0f, z_cav_bot_end), iso_pt(x_end_in, d_in_end, z_cav_bot_end), c_int_end);
         }
-        cv_line_p(iso_pt(x_end_in, d_in, z_op_top), iso_pt(x_end_in, d_in, z_op_bot), C_CYAN);
-        cv_line_p(iso_pt(x_end_in, d_in, z_op_bot), iso_pt(x_end_in, 0.0f, z_op_bot), C_CYAN);
-        cv_line_p(iso_pt(x_end_in, d_in, z_op_top), iso_pt(x_end_in, 0.0f, z_op_top), C_CYAN);
+        cv_line_p(iso_pt(x_end_in, d_in_end, z_op_top), iso_pt(x_end_in, d_in_end, z_op_bot), C_CYAN);
+        cv_line_p(iso_pt(x_end_in, d_in_end, z_op_bot), iso_pt(x_end_in, 0.0f, z_op_bot), C_CYAN);
+        cv_line_p(iso_pt(x_end_in, d_in_end, z_op_top), iso_pt(x_end_in, 0.0f, z_op_top), C_CYAN);
     }
 
     /* ---- Layer 5A: Airflow Path & Inner Cavity Plume */
@@ -281,8 +304,25 @@ static void draw_bore_canvas(const AeroTelemetry *tel, const AeroParams *p, floa
                  iso_pt(x_edge, d_in, z_top_out), iso_pt(x_flue, d_mp_in, z_top_out), c_roof);
     cv_fill_quad(iso_pt(x_edge, d_out, z_top_out), iso_pt(x_bev, d_out, z_top_out),
                  iso_pt(x_bev, d_in, z_top_out), iso_pt(x_edge, d_in, z_top_out), c_roof);
-    cv_fill_quad(iso_pt(x_bev, d_out, z_top_out), iso_pt(x_end_out, d_out, z_top_out),
+    cv_fill_quad(iso_pt(x_bev, d_out, z_top_out), iso_pt(x_end_out, d_out_end, z_top_out),
                  iso_pt(x_end_out, 0.0f, z_top_out), iso_pt(x_bev, 0.0f, z_top_out), c_roof);
+
+    /* Smoothly widening side-drilled woodwind tonehole port on roof as hole_lattice increases */
+    float hole_u = clampf_ui(p->hole_lattice, 0.0f, 1.0f);
+    if (hole_u > 0.04f && !is_closed) {
+        float hw_x  = 0.8f + 3.2f * hole_u;
+        float x_mid = x_end_in - 12.2f;
+        float x_th0 = x_mid - hw_x;
+        float x_th1 = x_mid + hw_x;
+        if (x_th0 > x_bev + 4.0f) {
+            float d_th = 0.5f * (d_in + d_in_end);
+            float y_hw = 0.06f + 0.18f * hole_u;
+            cv_fill_quad(iso_pt(x_th0, d_th * (0.50f + y_hw), z_top_out), iso_pt(x_th1, d_th * (0.50f + y_hw), z_top_out),
+                         iso_pt(x_th1, d_th * (0.50f - y_hw), z_top_out), iso_pt(x_th0, d_th * (0.50f - y_hw), z_top_out), RGB(4, 10, 18));
+            cv_line_p(iso_pt(x_th0, d_th * (0.50f + y_hw), z_top_out), iso_pt(x_th1, d_th * (0.50f + y_hw), z_top_out), C_CYAN);
+            cv_line_p(iso_pt(x_th0, d_th * (0.50f - y_hw), z_top_out), iso_pt(x_th1, d_th * (0.50f - y_hw), z_top_out), C_CYAN);
+        }
+    }
 
     IsoPt lb_bt = iso_pt(x_edge, d_in, z_edge), lb_ft = iso_pt(x_edge, 0.0f, z_edge);
     IsoPt lb_br = iso_pt(x_bev, d_in, z_top_out), lb_fr = iso_pt(x_bev, 0.0f, z_top_out);
@@ -293,8 +333,8 @@ static void draw_bore_canvas(const AeroTelemetry *tel, const AeroParams *p, floa
 
     cv_line_p(iso_pt(x0, d_mp_out, z_top_out), iso_pt(x_flue, d_mp_out, z_top_out), C_CYAN_DK);
     cv_line_p(iso_pt(x_flue, d_mp_out, z_top_out), iso_pt(x_edge, d_out, z_top_out), C_CYAN_DK);
-    cv_line_p(iso_pt(x_edge, d_out, z_top_out), iso_pt(x_end_out, d_out, z_top_out), C_CYAN_DK);
-    cv_line_p(iso_pt(x_end_out, d_out, z_top_out), iso_pt(x_end_out, 0.0f, z_top_out), C_CYAN_DK);
+    cv_line_p(iso_pt(x_edge, d_out, z_top_out), iso_pt(x_end_out, d_out_end, z_top_out), C_CYAN_DK);
+    cv_line_p(iso_pt(x_end_out, d_out_end, z_top_out), iso_pt(x_end_out, 0.0f, z_top_out), C_CYAN_DK);
     cv_line_p(iso_pt(x_flue, d_mp_in, z_top_out), iso_pt(x_flue, 0.0f, z_top_out), C_CYAN);
     cv_line_p(iso_pt(x_flue, d_mp_in, z_top_out), iso_pt(x_edge, d_in, z_top_out), C_CYAN_DK);
 
@@ -351,9 +391,9 @@ static void draw_bore_canvas(const AeroTelemetry *tel, const AeroParams *p, floa
     IsoPt f_tl  = iso_pt(x0, 0.0f, z_ww_bot0),     f_tr  = iso_pt(x_flue, 0.0f, z_ww_bot1);
     IsoPt f_drp = iso_pt(x_flue, 0.0f, z_mp_bot_in), f_bl = iso_pt(x0, 0.0f, z_mp_bot_out);
     IsoPt f_bm  = iso_pt(x_flue, 0.0f, z_mp_bot_out);
-    IsoPt b_il  = iso_pt(x_edge, 0.0f, z_cav_bot), b_ir  = iso_pt(x_end_in, 0.0f, z_cav_bot);
-    IsoPt b_or  = iso_pt(x_end_out, 0.0f, z_cav_bot);
-    IsoPt b_obr = iso_pt(x_end_out, 0.0f, z_bot_out), b_obl = iso_pt(x_edge, 0.0f, z_bot_out);
+    IsoPt b_il  = iso_pt(x_edge, 0.0f, z_cav_bot), b_ir  = iso_pt(x_end_in, 0.0f, z_cav_bot_end);
+    IsoPt b_or  = iso_pt(x_end_out, 0.0f, z_cav_bot_end);
+    IsoPt b_obr = iso_pt(x_end_out, 0.0f, z_bot_out_end), b_obl = iso_pt(x_edge, 0.0f, z_bot_out);
 
     cv_fill_quad(f_tl, f_tr, f_bm, f_bl, c_cut_fill);
     cv_fill_quad(f_drp, b_il, b_obl, f_bm, c_cut_fill);
@@ -433,7 +473,7 @@ static void draw_bore_canvas(const AeroTelemetry *tel, const AeroParams *p, floa
 
     const char *op_lbl = is_closed ? "CLOSED" : "OPENING";
     IsoPt op_mid = iso_pt(x_end_out, 0.0f, z_mid);
-    IsoPt op_bot = iso_pt(x_end_out, 0.0f, z_bot_out);
+    IsoPt op_bot = iso_pt(x_end_out, 0.0f, z_bot_out_end);
     if (op_mid.x <= 168) {
         if (is_closed || pipe_rms <= 0.02f) {
             cv_line(op_mid.x + 3, op_mid.y, op_mid.x + 10, op_mid.y, C_BORDER);

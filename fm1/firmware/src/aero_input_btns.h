@@ -286,10 +286,14 @@ static void handle_panel_buttons_and_keys(AeroAppState *app, uint32_t now,
     }
     if (b & (1u << BTN_FX)) {
         if (app->page != PAGE_PHYS) app->page = PAGE_PHYS;
-        else phys_subpage ^= 1u;
+        else phys_subpage = (uint8_t)((phys_subpage + 1u) % 3u);
         app->ui_dirty = 1u;
     }
-    if (b & (1u << BTN_GLO))  { app->page = (app->page == PAGE_GLO)  ? PAGE_BORE : PAGE_GLO;  app->ui_dirty = 1u; }
+    if (b & (1u << BTN_GLO)) {
+        if (app->page != PAGE_GLO) app->page = PAGE_GLO;
+        else glo_subpage = (uint8_t)((glo_subpage + 1u) % 2u);
+        app->ui_dirty = 1u;
+    }
     if (b & (1u << BTN_SEL)) {
         fm1_irq_off();
         drone_hold ^= 1u;

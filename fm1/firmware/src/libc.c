@@ -5,8 +5,29 @@
 void *memset(void *d, int c, unsigned n)
 {
     unsigned char *p = d;
+    unsigned char b  = (unsigned char)c;
+    while (n && ((uintptr_t)p & 3u)) {
+        *p++ = b;
+        n--;
+    }
+    if (n >= 4u) {
+        uint32_t w = (uint32_t)b;
+        w |= w << 8;
+        w |= w << 16;
+        uint32_t *wp = (uint32_t *)(void *)p;
+        while (n >= 16u) {
+            wp[0] = w; wp[1] = w; wp[2] = w; wp[3] = w;
+            wp += 4;
+            n  -= 16u;
+        }
+        while (n >= 4u) {
+            *wp++ = w;
+            n -= 4u;
+        }
+        p = (unsigned char *)(void *)wp;
+    }
     while (n--)
-        *p++ = (unsigned char)c;
+        *p++ = b;
     return d;
 }
 
@@ -14,6 +35,27 @@ void *memcpy(void *d, const void *s, unsigned n)
 {
     unsigned char *p = d;
     const unsigned char *q = s;
+    if (n >= 8u && (((uintptr_t)p ^ (uintptr_t)q) & 3u) == 0u) {
+        while (((uintptr_t)p & 3u)) {
+            *p++ = *q++;
+            n--;
+        }
+        uint32_t *wp = (uint32_t *)(void *)p;
+        const uint32_t *wq = (const uint32_t *)(const void *)q;
+        while (n >= 16u) {
+            uint32_t a0 = wq[0], a1 = wq[1], a2 = wq[2], a3 = wq[3];
+            wp[0] = a0; wp[1] = a1; wp[2] = a2; wp[3] = a3;
+            wq += 4;
+            wp += 4;
+            n  -= 16u;
+        }
+        while (n >= 4u) {
+            *wp++ = *wq++;
+            n -= 4u;
+        }
+        p = (unsigned char *)(void *)wp;
+        q = (const unsigned char *)(const void *)wq;
+    }
     while (n--)
         *p++ = *q++;
     return d;

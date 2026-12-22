@@ -12,7 +12,7 @@ static void draw_knobs(uint32_t page, uint32_t cpu_us) {
     if (page == 0u) {
         if (fp->aperture <= 0.0005f) str_cpy(v1, "CLOSED", sizeof v1);
         else fmt_f2(v1, fp->aperture, (fp->aperture < 0.10f) ? 3 : 2, "");
-        fmt_f2(v2, fp->window_mm, 1, "mm");
+        fmt_f2(v2, fp->window_mm / pipe_ref_window_mm(fp), 2, "x");
         fmt_f2(v3, fp->bore_scale, 2, "x");
         if (fp->labium_offset > 0.005f) {
             v4[0] = '+';
@@ -26,37 +26,37 @@ static void draw_knobs(uint32_t page, uint32_t cpu_us) {
         cv_knob_cell(122, 47, "K4 VOICING",   v4, C_CYAN);
     } else if (page == PAGE_BODY) {
         if (body_subpage == 0u) {
+            fmt_f2(v1, (fp->bore_taper > 0.05f) ? fp->bore_taper : 1.00f, 2, "x");
+            fmt_int(v2, (int32_t)fp->hole_lattice_pct);
+            str_cpy(v2 + str_len(v2), "%", sizeof v2 - str_len(v2));
+            fmt_int(v3, (int32_t)fp->embouchure_pct);
+            str_cpy(v3 + str_len(v3), "%", sizeof v3 - str_len(v3));
+            fmt_f2(v4, fp->wall_thick_mm, 1, "mm");
+            cv_knob_cell(4,   3,  "K1 TAPER",    v1, C_CYAN);
+            cv_knob_cell(122, 3,  "K2 TONEHOLE", v2, C_CYAN);
+            cv_knob_cell(4,   47, "K3 EMBOUCH",  v3, C_CYAN);
+            cv_knob_cell(122, 47, "K4 WALL THK", v4, C_CYAN);
+        } else if (body_subpage == 1u) {
             uint8_t m = (fp->body_material < AERO_MAT_COUNT) ? fp->body_material : 0u;
             str_cpy(v1, MAT_NAMES[m], sizeof v1);
             fmt_f2(v2, fp->formant_scale, 2, "x");
             fmt_f2(v3, fp->body_q_scale, 2, "x");
             fmt_int(v4, (int32_t)fp->body_mix_pct);
             str_cpy(v4 + str_len(v4), "%", sizeof v4 - str_len(v4));
-            cv_knob_cell(4,   3,  "K1 MATERIAL", v1, C_CYAN);
-            cv_knob_cell(122, 3,  "K2 FORMANT",  v2, C_CYAN);
-            cv_knob_cell(4,   47, "K3 RING / Q", v3, C_CYAN);
-            cv_knob_cell(122, 47, "K4 BODY MIX", v4, C_CYAN);
-        } else if (body_subpage == 1u) {
-            fmt_f2(v1, fp->wall_thick_mm, 1, "mm");
-            fmt_int(v2, (int32_t)(fp->rad_mix * 100.0f + 0.5f));
-            str_cpy(v2 + str_len(v2), "%", sizeof v2 - str_len(v2));
-            str_cpy(v3, (fp->legato & 1u) ? "SLUR" : "TONGUE", sizeof v3);
-            fmt_int(v4, (int32_t)fp->vel_sens);
-            str_cpy(v4 + str_len(v4), "%", sizeof v4 - str_len(v4));
-            cv_knob_cell(4,   3,  "K1 WALL THK", v1, C_AMBER);
-            cv_knob_cell(122, 3,  "K2 MIC POS",  v2, C_AMBER);
-            cv_knob_cell(4,   47, "K3 ARTICUL",  v3, C_AMBER);
-            cv_knob_cell(122, 47, "K4 VEL SENS", v4, C_AMBER);
+            cv_knob_cell(4,   3,  "K1 MATERIAL", v1, C_AMBER);
+            cv_knob_cell(122, 3,  "K2 FORMANT",  v2, C_AMBER);
+            cv_knob_cell(4,   47, "K3 RING / Q", v3, C_AMBER);
+            cv_knob_cell(122, 47, "K4 BODY MIX", v4, C_AMBER);
         } else {
             static const char *const VMODES[3] = {"DUO", "LAYER", "MONO"};
             str_cpy(v1, VMODES[set.voice_mode <= VMODE_MONO ? set.voice_mode : 0u], sizeof v1);
-            fmt_signed_unit(v2, (int32_t)fp->semi_ofs, "st");
-            fmt_signed_unit(v3, (int32_t)fp->cent_ofs, "ct");
-            str_cpy(v4, "1>2 / 2>1", sizeof v4);
+            str_cpy(v2, (fp->legato & 1u) ? "SLUR" : "TONGUE", sizeof v2);
+            fmt_signed_unit(v3, (int32_t)fp->semi_ofs, "st");
+            fmt_signed_unit(v4, (int32_t)fp->cent_ofs, "ct");
             cv_knob_cell(4,   3,  "K1 MODE",      v1, C_GREEN);
-            cv_knob_cell(122, 3,  "K2 TUNE SEMI", v2, C_GREEN);
-            cv_knob_cell(4,   47, "K3 FINE TUNE", v3, C_GREEN);
-            cv_knob_cell(122, 47, "K4 COPY PIPE", v4, C_GREEN);
+            cv_knob_cell(122, 3,  "K2 ARTICUL",   v2, C_GREEN);
+            cv_knob_cell(4,   47, "K3 TUNE SEMI", v3, C_GREEN);
+            cv_knob_cell(122, 47, "K4 FINE TUNE", v4, C_GREEN);
         }
     } else if (page == 2u) {
         fmt_int(v1, (int32_t)fp->attack_ms);
@@ -121,7 +121,7 @@ static void draw_knobs(uint32_t page, uint32_t cpu_us) {
             cv_knob_cell(122, 3,  "K2 FLUE SLIT",  v2, C_CYAN);
             cv_knob_cell(4,   47, "K3 VORTEX",     v3, C_CYAN);
             cv_knob_cell(122, 47, "K4 KH GAIN",    v4, C_CYAN);
-        } else {
+        } else if (phys_subpage == 1u) {
             fmt_f2(v1, fp->wall_loss, 2, "");
             fmt_f2(v2, fp->vc_ratio, 2, "");
             fmt_f2(v3, fp->gas_rho, 2, "kg");
@@ -137,6 +137,18 @@ static void draw_knobs(uint32_t page, uint32_t cpu_us) {
             cv_knob_cell(122, 3,  "K2 JET CONV", v2, C_AMBER);
             cv_knob_cell(4,   47, "K3 GAS DENS", v3, C_AMBER);
             cv_knob_cell(122, 47, "K4 AIR TEMP", v4, C_AMBER);
+        } else {
+            fmt_int(v1, (int32_t)(fp->rad_mix * 100.0f + 0.5f));
+            str_cpy(v1 + str_len(v1), "%", sizeof v1 - str_len(v1));
+            fmt_int(v2, (int32_t)set.stereo_pct);
+            str_cpy(v2 + str_len(v2), "%", sizeof v2 - str_len(v2));
+            fmt_int(v3, (int32_t)fp->breath_warmth_pct);
+            str_cpy(v3 + str_len(v3), "%", sizeof v3 - str_len(v3));
+            str_cpy(v4, "TURN", sizeof v4);
+            cv_knob_cell(4,   3,  "K1 MIC POS",  v1, C_GREEN);
+            cv_knob_cell(122, 3,  "K2 STEREO",   v2, C_GREEN);
+            cv_knob_cell(4,   47, "K3 WARMTH",   v3, C_GREEN);
+            cv_knob_cell(122, 47, "K4 RESET FX", v4, C_SUB);
         }
     } else if (page == PAGE_ARP) {
         static const char *const RATES[4] = {"1/4", "1/8", "1/16", "1/32"};
@@ -253,7 +265,7 @@ static void draw_knobs(uint32_t page, uint32_t cpu_us) {
             static const char *const LKS[GRV_LOCK_COUNT] = {
                 "OPENING", "WINDOW", "DAMPING", "VOICING", "DRIVE",
                 "WALL THK", "MIC POS", "TURBUL", "VORTEX", "BORE D",
-                "FORMANT", "BODY MIX"
+                "FORMANT", "BODY MIX", "TAPER", "TONEHOLE", "EMBOUCH"
             };
             static const char *const LKV[3] = {"1+2", "PIPE 1", "PIPE 2"};
             int32_t lk = grv_find_lock(&set.grv, grv_cursor);
@@ -290,18 +302,30 @@ static void draw_knobs(uint32_t page, uint32_t cpu_us) {
             cv_knob_cell(122, 47, "K4 MIDI OUT", v4, C_GREEN);
         }
     } else {
-        static const char *const BM[3] = {"AUTO", "CC2", "FIXED"};
-        if (set.ch == 0u) str_cpy(v1, "OMNI", sizeof v1);
-        else fmt_int(v1, (int32_t)set.ch);
-        str_cpy(v2, BM[set.breath_mode <= BREATH_FIXED ? set.breath_mode : 0u], sizeof v2);
-        fmt_int(v3, (int32_t)set.vib_pct);
-        str_cpy(v3 + str_len(v3), "%", sizeof v3 - str_len(v3));
         fmt_int(v4, (int32_t)cpu_us);
         str_cpy(v4 + str_len(v4), "us", sizeof v4 - str_len(v4));
-        cv_knob_cell(4,   3,  "K1 MIDI CH", v1, C_GREEN);
-        cv_knob_cell(122, 3,  "K2 BREATH",  v2, C_GREEN);
-        cv_knob_cell(4,   47, "K3 VIBRATO", v3, C_GREEN);
-        cv_knob_cell(122, 47, "ISR CPU",    v4, (cpu_us > 2900u) ? C_AMBER : C_WHITE);
+        if (glo_subpage == 0u) {
+            static const char *const BM[3] = {"AUTO", "CC2", "FIXED"};
+            if (set.ch == 0u) str_cpy(v1, "OMNI", sizeof v1);
+            else fmt_int(v1, (int32_t)set.ch);
+            str_cpy(v2, BM[set.breath_mode <= BREATH_FIXED ? set.breath_mode : 0u], sizeof v2);
+            fmt_int(v3, (int32_t)set.vib_pct);
+            str_cpy(v3 + str_len(v3), "%", sizeof v3 - str_len(v3));
+            cv_knob_cell(4,   3,  "K1 MIDI CH", v1, C_GREEN);
+            cv_knob_cell(122, 3,  "K2 BREATH",  v2, C_GREEN);
+            cv_knob_cell(4,   47, "K3 VIBRATO", v3, C_GREEN);
+            cv_knob_cell(122, 47, "ISR CPU",    v4, (cpu_us > 4200u) ? C_AMBER : C_WHITE);
+        } else {
+            static const char *const ET[3] = {"1+2", "PIPE 1", "PIPE 2"};
+            fmt_int(v1, (int32_t)fp->vel_sens);
+            str_cpy(v1 + str_len(v1), "%", sizeof v1 - str_len(v1));
+            str_cpy(v2, ET[set.edit_target <= EDIT_PIPE2 ? set.edit_target : 0u], sizeof v2);
+            str_cpy(v3, "1>2 / 2>1", sizeof v3);
+            cv_knob_cell(4,   3,  "K1 VEL SENS",  v1, C_AMBER);
+            cv_knob_cell(122, 3,  "K2 EDIT PIPE", v2, C_AMBER);
+            cv_knob_cell(4,   47, "K3 COPY PIPE", v3, C_AMBER);
+            cv_knob_cell(122, 47, "ISR CPU",      v4, (cpu_us > 4200u) ? C_AMBER : C_WHITE);
+        }
     }
     cv_blit(0u, 149u);
 }

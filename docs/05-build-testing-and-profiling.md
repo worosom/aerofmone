@@ -23,7 +23,7 @@ flowchart LR
     end
 
     subgraph PKG["3. LZ4 Bootloader & .fwsc Container"]
-        BIN["aerofmone.bin (146,368 B)"]
+        BIN["aerofmone.bin (155,788 B)"]
         OTA["ota.bin (4 KiB LZ4 blocks + CRC16 JLFS headers)"]
         FWSC["aerofmone.fwsc (612,239 B, identity FM-1_960)"]
     end
@@ -119,7 +119,7 @@ Beyond functional tests, physical-modeling DSP requires quantitative signal and 
 
 ### 4.1 Second-Difference (`max |d²y|`) Click & Discontinuity Auditing
 
-Sub-millisecond parameter glitches (1-sample modulation jumps, shell bypass steps, or Flash mute edges) are often invisible in an RMS meter yet immediately audible on headphones. During development, custom host scripts swept all 5 LFO shapes, all 21 modulation destinations, `RIGID <-> GLASS` shell toggles, preset changes, octave jumps, and post-unlatch Flash saves while measuring the **discrete second derivative** of the rendered `44.1 kHz` waveform:
+Sub-millisecond parameter glitches (1-sample modulation jumps, shell bypass steps, or Flash mute edges) are often invisible in an RMS meter yet immediately audible on headphones. During development, custom host scripts swept all 5 LFO shapes, all 24 modulation destinations, `RIGID <-> GLASS` shell toggles, preset changes, octave jumps, and post-unlatch Flash saves while measuring the **discrete second derivative** of the rendered `44.1 kHz` waveform:
 
 $$d_2[n] = \bigl|y[n] - 2\,y[n-1] + y[n-2]\bigr|$$
 
@@ -127,11 +127,14 @@ Verifying `overall_max_d2 == steady_state_d2` (`0.0585` across `462,848` frames,
 
 ### 4.2 Disassembly Inspection & Live Hardware Microsecond Telemetry
 
-1. **Static/Dynamic Disassembly Profiling (`fm1/build/aerofmone.dis`):** Parsing `pi32v2-objdump` output counts exact `fadd`/`fmul`/`fdiv` operations, `[sp + offset]` stack spills, and `call` targets per loop iteration (`aero_voice_process_block_f32` and `aero_voice_compute_targets` at `~10.5k` dynamic instructions $\approx 65\text{–}100\;\mu\text{s}$).
-2. **Live Hardware Cycle Counter (`PAGE_GLO` `ISR CPU`):** Inside `app_audio()` (`aero_synth.h:866, 971`), `fm1_ticks()` measures exact elapsed hardware microseconds for every `256`-frame (`5,805 µs`) DMA half-buffer and displays `last_audio_us` live on `K4` of `PAGE_GLO`:
-   - **Both voices sleeping (`awake == 0`):** `< 120 µs` (`~2%` of budget)
-   - **1 active `88.2 kHz` voice + 4-mode shell:** `~1,350 – 1,500 µs` (`~25%` of budget)
-   - **2 active `88.2 kHz` duophonic voices + 4-mode shells + sequencer:** `~2,600 – 2,900 µs` (`~45–50%` of budget, leaving `~3,000 µs` headroom for USB Audio/MIDI, `TIMER5` LED scan, and SPI LCD).
+1. **Static/Dynamic Disassembly Profiling (`fm1/build/aerofmone.dis`):** Parsing `pi32v2-objdump` output counts exact `fprev1` hardware FPU ops, `[sp + offset]` stack spills, and `call` targets per loop iteration:
+   - **`aero_voice_compute_targets()`:** Zero `fdlibm` calls; `~1,200` dynamic hardware-FPU instructions on note onset (`~7–15 µs` on real silicon, down from `~530,000` instructions when calling software `atan2f`/`sinf`/`expf`/`powf`).
+   - **`aero_run_bore_sub()` + `aero_run_post_sub()`:** Zero function calls inside either loop; `~610` dynamic `pi32v2` instructions per `44.1 kHz` frame per voice (calibrated against real `AC791N` silicon throughput of `~166` instructions/µs inside `app_audio`).
+2. **Live Hardware Cycle Counter (`PAGE_GLO` `ISR CPU`):** Inside `app_audio()` (`aero_synth.h:897, 1048`), `fm1_ticks()` (`TIMER4` `24 MHz` crystal) measures exact elapsed hardware microseconds for every `256`-frame (`5,805 µs`) DMA half-buffer and displays `last_audio_us` live on `K4` of `PAGE_GLO`:
+   - **Both voices sleeping (`awake == 0`):** `< 100 µs` (`< 2%` of budget)
+   - **1 active native `44.1 kHz` 4-section voice + 4-mode shell:** `~1,050 – 1,250 µs` (`~18–21%` of budget)
+   - **Equal-section stepped bores** (tapered / vessel presets) add 6 first-order allpasses per frame (`~+50` instructions, `~+8%` per voice); cylinder presets skip them (`~+1%`). The jet-drive rework (derivative source, jet-formation term, 4-pole receptivity, per-sample parameter ramps) adds `~+50` static loop instructions (`~+4%`). Worst case, two tapered voices: `~2,350` → `~2,640 µs` (static disassembly estimate, not yet re-measured on silicon). The jet-wave saturation and the flow-continuous state update add `8` loop instructions (one multiply-accumulate per frame) plus `~100` per 16-sample sub-block; the per-sample delay ramp with its three-tap spread and the impedance ramps add `67` (two more interpolated reads of the jet line). Interpolating every port coefficient and the stub, cork and time-of-flight taps per sample adds another `68` to the bore loop and `28` to the post stage. Bore loop `1119 → 1262`, post stage `431 → 459`, stack spills `242 → 291`: about `+11%` per voice by static count (`+23%` against the original engine), which understates the cost if the extra spills bite; not yet measured on silicon.
+   - **2 active native `44.1 kHz` duophonic voices + 4-mode shells + sequencer:** `~2,000 – 2,350 µs` (`~35–40%` of budget, leaving `> 3,400 µs` of headroom for `TIMER5` LED/key scan, USB Audio/MIDI ISRs, and SPI LCD).
 
 ---
 

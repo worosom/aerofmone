@@ -91,6 +91,7 @@ static void app_init_voices(void) {
         vslot[v].eff_lfo_shape      = (float)(pp->lfo_shape < NLFO_SHAPE ? pp->lfo_shape : 0u);
         vslot[v].eff_drive          = pp->drive_scale;
 
+        aero_params_default(&params);
         params.target_freq_hz = MIDI_FREQ_HZ[eff_n];
         params.aperture_ratio = pp->aperture;
         params.window_mm      = pp->window_mm;
@@ -111,11 +112,20 @@ static void app_init_voices(void) {
         params.formant_scale  = pp->formant_scale;
         params.body_q_scale   = pp->body_q_scale;
         params.body_mix       = (float)pp->body_mix_pct * 0.01f;
+        params.bore_taper     = (pp->bore_taper > 0.05f) ? pp->bore_taper : 1.00f;
+        params.hole_lattice   = (float)pp->hole_lattice_pct * 0.01f;
+        params.embouchure     = (float)pp->embouchure_pct * 0.01f;
+        params.breath_warmth  = (float)pp->breath_warmth_pct * 0.01f;
+        params.neck_ratio     = (ref_idx == 16u) ? 0.42f : 0.0f;
         params.ref_aperture   = rp->aperture;
         params.ref_window_mm  = rp->window_mm;
         params.ref_wall_mm    = rp->wall_thick_mm;
         params.ref_bore_scale = rp->bore_scale;
         params.ref_offset     = rp->labium_offset;
+        params.ref_taper      = rp->bore_taper;
+        params.ref_lattice    = (float)rp->hole_lattice_pct * 0.01f;
+        params.ref_embouchure = (float)rp->embouchure_pct * 0.01f;
+        params.ref_vortex     = rp->vortex_scale;
 
         aero_voice_init(&voices[v], (float)FS);
         vslot[v].params = params;
@@ -246,6 +256,7 @@ static void refresh_ui_screen(AeroAppState *app, uint32_t now) {
                   | ((uint32_t)grv_arp.enabled << 21) | ((uint32_t)grv_clk.playing << 22)
                   | ((uint32_t)grv_writing << 23) | ((uint32_t)(grv_step_first(&set.grv) >> 4) << 24)
                   | ((uint32_t)set.edit_target << 28) | ((uint32_t)set.voice_mode << 30))
+                  ^ ((uint32_t)glo_subpage * 1597334677u)
                   ^ ((((uint32_t)set.pipe[0].preset) | ((uint32_t)set.pipe[1].preset << 8)) * 2246822519u)
                   ^ (bpm_disp * 2654435761u) ^ ((uint32_t)set.grv.seq_len * 1597334677u);
     if (hsig != app->hdr_sig) {
@@ -351,7 +362,8 @@ static void refresh_ui_screen(AeroAppState *app, uint32_t now) {
                   ^ (((uint32_t)kfp->lfo_sus_pct | ((uint32_t)kfp->lfo_rel_ms << 8) | ((uint32_t)lfo_subpage << 24)) * 1597334677u)
                   ^ (((uint32_t)kfp->lfo_dest | ((uint32_t)kfp->env_dest << 8) | ((uint32_t)(int32_t)(kfp->env_mod_pct + 128) << 16)) * 3266489917u)
                   ^ ((uint32_t)set.ch << 5) ^ ((uint32_t)set.breath_mode << 11)
-                  ^ ((uint32_t)set.vib_pct << 13)
+                  ^ ((uint32_t)set.vib_pct << 13) ^ ((uint32_t)set.stereo_pct * 3266489917u)
+                  ^ ((uint32_t)glo_subpage << 23)
                   ^ ((uint32_t)body_subpage << 26)
                   ^ ((uint32_t)phys_subpage << 27)
                   ^ ((uint32_t)kfp->body_material * 2246822519u)
@@ -366,6 +378,8 @@ static void refresh_ui_screen(AeroAppState *app, uint32_t now) {
                   ^ ((uint32_t)(kfp->vc_ratio * 100.0f + 0.5f) << 7)
                   ^ ((uint32_t)(kfp->gas_rho * 100.0f + 0.5f) << 13)
                   ^ ((uint32_t)((int32_t)(kfp->air_temp_c + 20.5f)) << 19)
+                  ^ ((((uint32_t)(kfp->bore_taper * 100.0f + 0.5f)) | ((uint32_t)kfp->hole_lattice_pct << 8)
+                     | ((uint32_t)kfp->embouchure_pct << 16) | ((uint32_t)kfp->breath_warmth_pct << 24)) * 2246822519u)
                   ^ ((uint32_t)arp_subpage << 1) ^ ((uint32_t)seq_subpage << 15)
                   ^ ((uint32_t)set.grv.arp[0] << 18) ^ ((uint32_t)set.grv.arp[1] << 22)
                   ^ ((uint32_t)bpm_disp << 9) ^ ((uint32_t)set.grv.clock_mode << 25)
@@ -397,7 +411,7 @@ static void app_main(void) {
     app.knob_sig      = ~0u;
     app.seq_cv_sig    = ~0u;
 
-    settings_load_migrated();
+    settings_init_from_flash();
     scenes_probe();
     grv_init(&set.grv);
     app_init_voices();
