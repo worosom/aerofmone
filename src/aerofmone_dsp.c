@@ -318,6 +318,17 @@ static AERO_NOINLINE void aero_run_bore_sub(AeroVoice * __restrict v,
         disp_rev_lp2 += sc->disp_c2 * (p_rev_s1 - disp_rev_lp2) + denorm;
         float p_0_in   = sc->disp_1mg2 * p_rev_s1 + sc->disp_g2 * disp_rev_lp2;
 
+#ifdef AERO_BUILDER
+        /* The bore of the forward mode, with its holes, replaces the four sections: they run on, unheard. */
+        if (aero_builder_pipe) {
+            AeroBuilderPipe *bp = aero_builder_pipe;
+            const float *h = bp->hist + bp->wr;          /* h[0] = the last outgoing sample, h[1] the one before */
+            float a[8] = { 0 };
+            for (int k = 0; k < bp->echo_n; k += 8) for (int j = 0; j < 8; ++j) a[j] += bp->echo[k + j] * h[k + j];
+            p_0_in = a[0] + a[1] + a[2] + a[3] + a[4] + a[5] + a[6] + a[7];
+        }
+#endif
+
         /* 2. Port 2 (x = L): 3-Port Shunt Tonehole Tee + Foster WDF (fast-pathed when closed) */
         float p_L_out  = p_L_in;
         float p_rad_op = 0.0f;
@@ -495,6 +506,8 @@ static AERO_NOINLINE void aero_run_bore_sub(AeroVoice * __restrict v,
             float vh = bp->feedback * bp->source * 0.63661977f * sqrtf(2.0f * hw) * AERO_JET_HALFWIDTH * hw * v->v_j_state * split_prev;
             bp->tap[jet_wr] = v_w_ac;
             bp->dp     = p_j0;
+            bp->wr     = (bp->wr + AERO_ECHO_MAX - 1) % AERO_ECHO_MAX;
+            bp->hist[bp->wr] = bp->hist[bp->wr + AERO_ECHO_MAX] = p_0_out;
             bp->vh_dc += 0.0007f * (vh - bp->vh_dc);
             v_w_ac     = (v_w_ac + vh - bp->vh_dc) / (1.0f + bp->pulse);
         }

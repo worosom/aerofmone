@@ -812,6 +812,7 @@ static const AeroMaterialSpec AERO_MATERIALS[AERO_MAT_COUNT] = {
 };
 
 #ifdef AERO_BUILDER
+#define AERO_ECHO_MAX 4096
 /* Desktop only (tools/pipe.c): solve a pipe of given dimensions instead of carving one for a note. */
 typedef struct {
     float bore_len_m, window_w_m, window_h_m, flue_h_m;   /* labium to foot; cut-up W; breadth H; flue height h */
@@ -822,6 +823,9 @@ typedef struct {
     AeroPortGeom g;
     float dp, dp_dc, du, pulse, vh_dc;          /* state: mouth pressure, its mean, jet speed ripple, ripple / U, feedback mean */
     float tap[AERO_JET_BUF_SIZE];               /* window velocity alone, indexed like the jet buffer */
+    float f_res;                                /* first resonance of bore and window together */
+    int   echo_n, wr;                           /* the bore as seen from the mouth: returning wave = echo * outgoing wave */
+    float echo[AERO_ECHO_MAX], hist[2 * AERO_ECHO_MAX];
 } AeroBuilderPipe;
 static AeroBuilderPipe *aero_builder_pipe;
 #endif
@@ -910,7 +914,7 @@ void aero_voice_compute_targets(const AeroParams *p, float fs_os, AeroTargets *o
         cav_l    = aero_builder_pipe->bore_len_m;
         w_mm     = aero_builder_pipe->window_w_m * 1000.0f;
         ref_w_mm = w_mm;
-        f_res    = aero_solve_passive_f1(cav_l, &g, op_open, c_sound, fs_os);
+        f_res    = aero_builder_pipe->f_res;
     }
 #endif
     float omega_res = AERO_TWO_PI * f_res;

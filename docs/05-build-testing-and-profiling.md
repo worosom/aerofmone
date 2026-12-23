@@ -149,15 +149,27 @@ Before the ring was fed at interrupt entry, a `28 s` capture held `1,336` such r
 
 ## Forward Mode: Playing a Pipe of Given Dimensions
 
-The instrument carves its bore from the note. `tools/pipe.c` goes the other way on the desktop: it takes real dimensions and reports passive modes, sounding pitch, register changes and harmonics, using the same engine. The hooks in `aero_dsp_solver.c` are behind `AERO_BUILDER` and are not in the firmware.
+The instrument carves its bore from the note. `tools/pipe.c` goes the other way on the desktop: it takes real dimensions and reports resonances, sounding pitch, register changes and harmonics, using the engine's jet and window with its own model of the bore. The hooks in `aero_dsp_solver.c` are behind `AERO_BUILDER` and are not in the firmware.
 
 ```sh
 mkdir -p build && cc -O2 -Isrc -o build/pipe tools/pipe.c -lm
 build/pipe check      # window formula against the five recorders of Ernoult & Fabre 2017
 build/pipe length=283 bore=22.568 window=4 breadth=20 flue=1 ears=9.5 offset=0.25 pressures=110,270 ramp=10,1100,60
+
+# a tapered bore with three holes, position:diameter:height from the mouth, the first one closed
+build/pipe profile=0:19,120:17,300:12 window=4 breadth=11 flue=1 holes=170:6:4:closed,200:6:4,230:6:4 pressures=150
 ```
 
-It handles one straight or evenly tapered bore, open or stopped, without finger holes. `length` runs from the mouth to the open end. The window follows Ernoult & Fabre (2017); its vortex loss uses the published vena-contracta factor 0.6 rather than the instrument's voicing.
+`length` runs from the mouth to the foot. `profile` takes any number of straight or tapered pieces; `open=0` stops the foot. The window follows Ernoult & Fabre (2017); its vortex loss uses the published vena-contracta factor 0.6 rather than the instrument's voicing.
+
+### Bore and finger holes
+
+The bore is a chain of cylinders (2 mm steps in a taper) with exact viscothermal losses. Holes follow Dubos et al. (1999), with the matching volume, and the outer end correction of Dalmont, Nederveen & Joly (2001); `holeend` overrides the latter. The result is turned into the echo the mouth hears, which replaces the instrument's four bore sections.
+
+- Against Openwind 0.12.4, on 24 random bores (straight and tapered, open and stopped, 0 to 7 holes, same end corrections), modes 1 to 5 agree within 1.6 cents.
+- Resonances of the running engine agree with the calculation within 4 cents up to 2.7 kHz, but fall 8 to 14 cents flat above 5 kHz.
+- **Not compared with a real pipe with holes.** Played notes with holes are untested against measurements.
+- Not modelled: losses from the flow through small holes, undercutting, pads, and coupling between holes outside the pipe.
 
 ### Pitch: Verge's organ pipe, nothing fitted
 
@@ -169,7 +181,7 @@ Verge (1995, sections 2.4 and 3.5, doi 10.6100/IR445111) gives a square 20 x 20 
 | Formula, unflanged end, cents | -14 | -27 | -4 | +2 | -4 | +12 | -6 | +9 | +3 | +1 | +2 |
 | Formula, flanged end (as measured), cents | -27 | -40 | -17 | -11 | -17 | -1 | -20 | -4 | -11 | -13 | -12 |
 
-These rows are the lossless window-and-bore equation; the tool, which uses the unflanged end, gives f1 = 509 Hz (-16 cents). Ernoult's thesis quotes 300 mm for the same pipe, which puts every mode about 100 cents flat: quoted lengths need checking.
+These rows are the lossless window-and-bore equation; the tool, which uses the unflanged end, gives f1 = 508 Hz (-19 cents). Ernoult's thesis quotes 300 mm for the same pipe, which puts every mode about 100 cents flat: quoted lengths need checking.
 
 ### Blowing: the jet
 
@@ -182,41 +194,41 @@ The forward mode does not use the instrument's jet voicing. Its values are publi
 - **Jet wave speed 0.62 U** (instrument: 0.45). Ernoult's fit, on this organ pipe, for a jet with that feedback. It is above the 0.37-0.47 of the linear theory; without the feedback Ernoult needs 0.498. The two belong together: feedback alone at 0.45 raises the speaking pressure to about 97 Pa.
 - **Pulsing jet speed**: the mouth pressure modulates the jet through the inertia of a 27 mm windway (Ernoult 2016, eq. 5.3; length from Verge). Its effect here is small, up to 2 dB on the harmonics.
 
-`speed`, `feedback`, `windway` and `source` change these; `speed=0.45 feedback=0 windway=0` gives the previous jet.
+`speed`, `feedback`, `windway` and `source` change these; `speed=0.45 feedback=0 windway=0` gives the previous jet. The first two result columns were measured with the instrument's four-section bore.
 
 | | Measured | Instrument's jet | Previous jet | Forward mode |
 |:---|:---|:---|:---|:---|
-| Recorder overblows | 695 Pa | 727 Pa | 694 Pa | 705 Pa |
-| Recorder drops back | 534 Pa | 563 Pa | 476 Pa | 432 Pa |
-| Organ pipe overblows | about 590-710 Pa | 578 Pa | 556 Pa | 510 Pa |
-| Organ pipe drops back | about 280-335 Pa | 519 Pa | 379 Pa | 368 Pa |
-| Organ pipe starts to speak | 25-45 Pa | 103 Pa | 78 Pa | 58 Pa |
-| Edge 0.5 mm off axis: starts to speak | 30 Pa | silent | 80 Pa | 60 Pa |
-| Edge 0.5 mm off axis: overblows | about 550 Pa | silent | 481 Pa | 498 Pa |
-| Edge 0.5 mm off axis: window / jet velocity at 108, 265, 412 Pa | 0.21, 0.15, 0.12 | silent | 0.14, 0.14, 0.10 | 0.18, 0.16, 0.13 |
+| Recorder overblows | 695 Pa | 727 Pa | 694 Pa | 681 Pa |
+| Recorder drops back | 534 Pa | 563 Pa | 476 Pa | 413 Pa |
+| Organ pipe overblows | about 590-710 Pa | 578 Pa | 556 Pa | 491 Pa |
+| Organ pipe drops back | about 280-335 Pa | 519 Pa | 379 Pa | 352 Pa |
+| Organ pipe starts to speak | 25-45 Pa | 103 Pa | 78 Pa | 55 Pa |
+| Edge 0.5 mm off axis: starts to speak | 30 Pa | silent | 80 Pa | 58 Pa |
+| Edge 0.5 mm off axis: overblows | about 550 Pa | silent | 481 Pa | 483 Pa |
+| Edge 0.5 mm off axis: window / jet velocity at 108, 265, 412 Pa | 0.21, 0.15, 0.12 | silent | 0.14, 0.14, 0.10 | 0.19, 0.17, 0.13 |
 
 The recorder is that of Auvray et al. (arXiv:1601.05545). They quote 265 mm, about 105 cents flat; `length=246.2` was fitted to their 564.5 Hz, and ears (5.6 mm), edge (15 degrees) and offset (0.1 mm) are assumed. Organ-pipe ranges combine Verge (1995) and Ernoult (2016, Fig. 5.10, read by eye), whose pressure scale is uncertain.
 
 ### Played pitch
 
-The tool follows the measured bending of the pitch with pressure. In plain air (Verge, Fig. 2.5, `offset=0.5`) the pipe plays 505, 508, 510, 513, 517 and 520 Hz at 60, 80, 100, 150, 200 and 300 Pa; the tool is 11 to 20 cents flat, about 17 of which is its first resonance (509 against 514 Hz). Relative to the pitch at jet velocity / (window x frequency) = 7, Ernoult's Fig. 7.2 gives -22, -10, +9, +21 and +28 cents at 5, 6, 8, 10 and 12; the tool gives -20, -9, +9, +23 and +34. The wave speed was fitted by Ernoult to that figure, so only Verge's curve is a partly independent check, on the same pipe.
+The tool follows the measured bending of the pitch with pressure. In plain air (Verge, Fig. 2.5, `offset=0.5`) the pipe plays 505, 508, 510, 513, 517 and 520 Hz at 60, 80, 100, 150, 200 and 300 Pa; the tool is 14 to 23 cents flat, about 19 of which is its first resonance (508 against 514 Hz). Relative to the pitch at jet velocity / (window x frequency) = 7, Ernoult's Fig. 7.2 gives -22, -10, +9, +21 and +28 cents at 5, 6, 8, 10 and 12; the tool gives -20, -9, +9, +22 and +33. The wave speed was fitted by Ernoult to that figure, so only Verge's curve is a partly independent check, on the same pipe.
 
-Do not use the pitches in Verge's photo captions (458 to 477 Hz) as air data. Carbon dioxide was mixed into the supply for those photographs, 30 to 36 percent by pressure, which lowers the 514 Hz resonance to 464-472 Hz. With the sound speed and density of a one-third mixture the tool plays 456, 460, 467 and 470 Hz against 458, 466, 477 and 476 Hz. The harmonics in the table below change by about 1 dB with the gas.
+Do not use the pitches in Verge's photo captions (458 to 477 Hz) as air data. Carbon dioxide was mixed into the supply for those photographs, 30 to 36 percent by pressure, which lowers the 514 Hz resonance to 464-472 Hz. With the sound speed and density of a one-third mixture the tool (then with the four-section bore) plays 456, 460, 467 and 470 Hz against 458, 466, 477 and 476 Hz. The harmonics in the table below change by about 1 dB with the gas.
 
 ### Known failures
 
-- **Soft blowing** needs 60 Pa where the real pipe speaks from about 30.
-- **Register changes**: the recorder drops back to its first register about 100 Pa too low, and the organ pipe overblows somewhat early.
-- **Third harmonic** of the organ pipe is 6 to 27 dB too weak, worst when blown softly; the second is now close. Verge's captions (Figs. 2.9-2.12) give the harmonics as pressures. The table converts them to the tool's scale, for `offset=0.5`; the captions put the microphone 5.05 mm from the open end, but only the 50.25 mm given elsewhere in the thesis yields plausible levels, so that is used:
+- **Soft blowing** needs 58 Pa where the real pipe speaks from about 30.
+- **Register changes**: the recorder drops back to its first register about 120 Pa too low, and the organ pipe overblows somewhat early.
+- **Third harmonic** of the organ pipe is 5 to 28 dB too weak, worst when blown softly; the second is now close. Verge's captions (Figs. 2.9-2.12) give the harmonics as pressures. The table converts them to the tool's scale, for `offset=0.5`; the captions put the microphone 5.05 mm from the open end, but only the 50.25 mm given elsewhere in the thesis yields plausible levels, so that is used:
 
 | Blowing pressure | 2nd harmonic, measured / tool | 3rd harmonic, measured / tool |
 |:---|:---|:---|
-| 59 Pa | -21 / -26 dB | -33 / -55 dB |
-| 108 Pa | -16 / -16 dB | -25 / -52 dB |
-| 265 Pa | 0 / -5 dB | -20 / -28 dB |
-| 412 Pa | +2 / +2 dB | -14 / -20 dB |
+| 59 Pa | -21 / -25 dB | -33 / -54 dB |
+| 108 Pa | -16 / -15 dB | -25 / -53 dB |
+| 265 Pa | 0 / -5 dB | -20 / -27 dB |
+| 412 Pa | +2 / +2 dB | -14 / -19 dB |
 
-- **Recorder tone** depends strongly on an unknown. Only the first resonance (about 565 Hz) is published. Reaching it by shortening the bore (`length=246.2`) or by shortening the window correction (`length=265 correction=31.4`) moves the 3rd harmonic at 400 Pa from -39 to -14 dB with the same jet, so the recorder cannot calibrate the jet's harmonics until its higher resonances are known.
+- **Recorder tone** depends strongly on an unknown. Only the first resonance (about 565 Hz) is published. Reaching it by shortening the bore (`length=246.2`) or by shortening the window correction (`length=265 correction=31.4`) moves the 3rd harmonic at 400 Pa from -38 to -14 dB with the same jet, so the recorder cannot calibrate the jet's harmonics until its higher resonances are known.
 - Tried on the 3rd harmonic and not adopted: stronger jet growth, a sharper split at the edge, and a weaker or stronger window loss.
 - A source 1.5 times stronger (`source=1.5`) lets the pipe speak at about 50 Pa and brings the level up to Ernoult's 0.25-0.29, but the recorder then no longer overblows below 1000 Pa, so it is not the default.
 
@@ -224,7 +236,7 @@ Do not use the pitches in Verge's photo captions (458 to 477 Hz) as air data. Ca
 
 With the first two values (the feedback, wave speed and pulsing were not tried on it), all 128 preset notes keep their register and attacks are about 6 ms faster (45 to 39 ms), but the flutes' 3rd harmonic falls about 8 dB, every preset gets louder, OCARINA goes from 8 to 14 cents mean error, and slow fades that leave the fundamental rise from 9 to 18 of 128. Adopting it would mean revoicing the presets.
 
-Passive modes agree with Openwind within 6 cents at f1 (straight, tapered and stopped); the 4th mode of a tapered bore is up to 44 cents off, because the engine has four bore sections.
+The instrument's own bore model agrees with Openwind within 6 cents at f1 (straight, tapered and stopped); the 4th mode of a tapered bore is up to 44 cents off, because the engine has four bore sections.
 
 ---
 
