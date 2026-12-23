@@ -6,6 +6,8 @@
  *              [correction=mm] [temp=20] [loss=1] [vena=0.6]
  *              [speed=0.62] [feedback=1] [windway=27] [source=1] [pressures=140,400] [ramp=50,1200,24] [wav=out.wav]
  *              [profile=0:19,120:17,265:14] [holes=150:6:4,180:7:4:closed] [holeend=0]
+ *   build/pipe tune=D5,E5,F#5,G5,A5,B5,C#6 bore=13 window=4.5 breadth=8 flue=0.9 wall=1.5 [breath=150,350]
+ *              [length=275] [holesize=6,7,...] [sizes=4,9] [gap=18,32] [a4=440]
  *   build/pipe check
  * Lengths in mm, angles in degrees, pressures in Pa. length runs from the mouth to the foot, inside; positions count
  * from the mouth. profile gives position:diameter points, straight in between, and replaces bore and foot. holes gives
@@ -17,6 +19,10 @@
  * speed is that of the wave on the jet over the jet's own (0.62: Ernoult 2016, fitted with the direct feedback); feedback
  * scales that feedback; windway is the windway's effective length, which sets how much the jet pulses (0 = not at all);
  * source scales the published source distance.
+ * tune looks for the holes that play the given notes (names or Hz): all closed first, then one more hole opened at a
+ * time from the foot up. It solves the length too unless that is given (a profile is stretched). breath is the pressure
+ * of the lowest and highest note. gap is the allowed spacing of neighbouring holes; a hole keeps a middle size within
+ * sizes unless the spacing needs another. holesize fixes the diameters instead, lowest hole first. wall is the height.
  * Scope: linear bore and holes; no loss from the flow through small holes, no pads or undercutting, no hole-to-hole
  * coupling outside the pipe.
  */
@@ -83,8 +89,9 @@ static double complex bessel_f(double y) {
         q += -1 / (2 * x2) / (2 * q);
         return 2 * q / x;
     }
-    double complex d = 2 * 80;
-    for (int n = 79; n >= 1; --n) d = 2 * n - x2 / d;
+    int top = (int)y + 15;
+    double complex d = 2 * top;
+    for (int n = top - 1; n >= 1; --n) d = 2 * n - x2 / d;
     return 2 / d;
 }
 typedef struct { double rho, c, mu, loss; } Gas;
@@ -246,10 +253,13 @@ static void run(double pa, float *vac, float *out) {
     for (int i = 0; i < BLK; ++i) vac[i] = B.tap[(w0 + 1 + i) & AERO_JET_BUF_MASK];
 }
 static double tone(const float *x, int n, double f) {   /* Hann-windowed amplitude at f */
-    double re = 0, im = 0, sw = 0;
+    double re = 0, im = 0, sw = 0, c = 1, s = 0, wc = 1, ws = 0;       /* rotating phasors instead of cos and sin calls */
+    double dc = cos(2 * M_PI * f / FS), ds = sin(2 * M_PI * f / FS), ec = cos(2 * M_PI / n), es = sin(2 * M_PI / n);
     for (int i = 0; i < n; ++i) {
-        double w = 0.5 - 0.5 * cos(2 * M_PI * i / n), a = 2 * M_PI * f * i / FS;
-        re += w * x[i] * cos(a); im += w * x[i] * sin(a); sw += w;
+        double w = 0.5 - 0.5 * wc, t;
+        re += w * x[i] * c; im += w * x[i] * s; sw += w;
+        t = c * dc - s * ds; s = s * dc + c * ds; c = t;
+        t = wc * ec - ws * es; ws = ws * ec + wc * es; wc = t;
     }
     return 2 * hypot(re, im) / sw;
 }
@@ -265,13 +275,17 @@ static double pitch(const float *x, int n, double f1, double *amp) {
 }
 static double db(double x) { return 20 * log10(x > 1e-12 ? x : 1e-12); }
 
-static void steady(double pa, double f1, double rho) {
-    enum { T = 88192, N = 16384 };
-    static float x[T];
+enum { T = 88192, N = 16384 };
+static float x[T];
+static double play(double pa, double f1, double *a) {       /* sounding frequency, 0 if silent */
     start(pa);
     for (int i = 0; i + BLK <= T; i += BLK) run(pa * fmin(1.0, i / (0.03 * FS)), x + i, 0);
-    double a, U = sqrt(2 * pa / rho), f = pitch(x + T - N, N, f1, &a);
-    if (a < 1e-3 * U) { printf("%7.0f   silent\n", pa); return; }
+    double f = pitch(x + T - N, N, f1, a);
+    return *a < 1e-3 * sqrt(2 * pa / gas.rho) ? 0 : f;
+}
+static void steady(double pa, double f1, double rho) {
+    double a, U = sqrt(2 * pa / rho), f = play(pa, f1, &a);
+    if (f <= 0) { printf("%7.0f   silent\n", pa); return; }
     double h[9], odd = 0, even = 0;
     /* pressure in the bore by the window is j w M U_w: each harmonic of the velocity weighted by its number */
     for (int k = 1; k <= 8; ++k) h[k] = tone(x + T - N, N, k * f) * k;
@@ -316,6 +330,133 @@ static void wav(const char *path, double pa) {
     fclose(f);
 }
 
+/* ---- Search for the holes ---- */
+#define MAXNOTE 16
+static double notes[MAXNOTE], sizes[MAXNOTE]; static int nnotes, nsizes;
+static double breath[2] = { 200, 0 }, size_rng[2], gap_rng[2] = { 18, 32 }, wall = 0, a4 = 440;
+
+static int parse_note(const char *s, double *hz, int *used) {   /* D5, F#5, Bb4 or a frequency; names in semitones, below 0 */
+    static const int semi[7] = { 9, 11, 0, 2, 4, 5, 7 };
+    int m = 0, oct, i = 1, st;
+    if (*s >= 'A' && *s <= 'G') {
+        st = semi[*s - 'A'];
+        if (s[i] == '#') { st++; i++; } else if (s[i] == 'b') { st--; i++; }
+        if (s[i] < '0' || s[i] > '9' || sscanf(s + i, "%d%n", &oct, &m) != 1) return 0;
+        *hz = -(1000 + st + 12 * oct); *used = i + m; return 1;
+    }
+    if (sscanf(s, "%lf%n", hz, &m) != 1 || !(*hz > 0)) return 0;
+    *used = m; return 1;
+}
+static int parse_list(const char *s, double *v, int max, int *n) {
+    for (*n = 0; *s; s += *s == ',') { int m = 0; if (*n >= max || sscanf(s, "%lf%n", &v[*n], &m) != 1 || (s[m] && s[m] != ',')) return 0; ++*n; s += m; }
+    return *n > 0;
+}
+static double first_mode(const Pipe *q) {
+    double st = gas.c / (4 * q->length * 1e-3) / 12, a = INFINITY, b = answer(q, st), f = st;
+    for (; f < 9000; f += st) {
+        double c = answer(q, f + st);
+        if (b > a && b >= c) {
+            double lo = f - st, hi = f + st;
+            for (int i = 0; i < 26; ++i) { double u = lo + (hi - lo) * 0.382, v = lo + (hi - lo) * 0.618; if (answer(q, u) > answer(q, v)) hi = v; else lo = u; }
+            return (lo + hi) / 2;
+        }
+        a = b; b = c;
+    }
+    return 0;
+}
+static void set_length(Pipe *q, double mm) { for (int i = 0; i < nprof; ++i) prof_x[i] *= mm / q->length; q->length = mm; }
+static void finger(int open) { for (int i = 0; i < nholes; ++i) holes[i].open = i >= nholes - open; }
+/* position (m) of hole h, between lo and hi, that brings the first mode to f; higher up is sharper */
+static double place(const Pipe *q, Hole *h, double lo, double hi, double f) {
+    for (int i = 0; i < 24; ++i) { h->x = (lo + hi) / 2; if (first_mode(q) > f) lo = h->x; else hi = h->x; }
+    return h->x = (lo + hi) / 2;
+}
+static double widen(const Pipe *q, Hole *h, double lo, double hi, double f) {     /* the same with its diameter */
+    for (int i = 0; i < 20; ++i) { h->d = (lo + hi) / 2; if (first_mode(q) > f) hi = h->d; else lo = h->d; }
+    return h->d = (lo + hi) / 2;
+}
+static double cents(double a, double b) { return 1200 * log2(a / b); }
+
+static int design(Pipe *q, int fixed_length) {
+    int n = nnotes - 1;
+    double want[MAXNOTE], pa[MAXNOTE], got[MAXNOTE], amp, lo_d = size_rng[0] * 1e-3, hi_d = size_rng[1] * 1e-3, g0 = gap_rng[0] * 1e-3, g1 = gap_rng[1] * 1e-3;
+    Window w;
+    for (int k = 0; k <= n; ++k) {
+        want[k] = notes[k];
+        pa[k] = breath[1] > 0 && n ? breath[0] * pow(breath[1] / breath[0], log(notes[k] / notes[0]) / log(notes[n] / notes[0])) : breath[0];
+    }
+    nholes = n;
+    if (!fixed_length) set_length(q, fmax(20, sound_speed(q->temp) / notes[0] * (q->open > 0.5 ? 500 : 250) - 2 * q->bore));
+    for (int i = 0; i < n; ++i) holes[i] = (Hole){ q->length * 1e-3 * (0.45 + 0.45 * (i + 1) / (n + 1)), nsizes ? sizes[n - 1 - i] * 1e-3 : (lo_d + hi_d) / 2, wall * 1e-3, 0 };
+    finger(0); set_pipe(q, &w);
+    for (int round = 0; round < 6; ++round) {
+        for (int inner = 0; inner < (round ? 3 : 6); ++inner) {
+            if (!fixed_length) {
+                finger(0);
+                for (int i = 0; i < 6; ++i) {        /* the holes move with the foot, as fractions of the length */
+                    double f = first_mode(q), old = q->length, eff = sound_speed(q->temp) / f * (q->open > 0.5 ? 500 : 250);
+                    set_length(q, old + eff * (f / want[0] - 1));
+                    for (int j = 0; j < n; ++j) holes[j].x *= q->length / old;
+                }
+            }
+            for (int k = 1; k <= n; ++k) {
+                Hole *h = &holes[n - k];
+                double L = q->length * 1e-3, below = k > 1 ? holes[n - k + 1].x : 0;
+                double lo = 0.06 * L, hi = k > 1 ? below - 0.001 : L - h->d / 2 - 0.001;
+                finger(k);
+                if (!nsizes) h->d = (lo_d + hi_d) / 2;
+                double keep[MAXNOTE]; for (int j = 0; j < n - k; ++j) keep[j] = holes[j].x;
+                place(q, h, lo, hi, want[k]);
+                if (!nsizes && k > 1) {
+                    double gap = below - h->x;
+                    if (gap < g0 || gap > g1) {
+                        h->x = below - (gap < g0 ? g0 : g1);
+                        double d = widen(q, h, lo_d, hi_d, want[k]);
+                        if (d < lo_d * 1.001 || d > hi_d * 0.999) place(q, h, lo, hi, want[k]);     /* pitch before spacing */
+                    }
+                }
+                for (int j = 0; j < n - k; ++j) holes[j].x = keep[j];
+                for (int j = n - k - 1; j >= 0; --j) if (holes[j].x > holes[j + 1].x - 0.002) holes[j].x = holes[j + 1].x - 0.002;
+            }
+        }
+        double worst = 0;
+        for (int k = 0; k <= n; ++k) {
+            finger(k); set_pipe(q, &w);
+            got[k] = play(pa[k], modes[0], &amp);
+            if (got[k] > 0 && got[k] < 1.5 * modes[0]) {
+                if (k || !fixed_length) worst = fmax(worst, fabs(cents(got[k], notes[k])));
+                want[k] *= notes[k] / got[k];
+                double off = cents(want[k], notes[k]); if (fabs(off) > 150) want[k] = notes[k] * pow(2, copysign(150, off) / 1200);
+            } else worst = 1e9;
+        }
+        if (worst < 0.5) break;
+    }
+    int bad = 0;
+    printf("length %.1f mm%s\n\n  hole   from mouth   from foot   diameter   gap below   10%% smaller drill\n", q->length, fixed_length ? " (given)" : "");
+    for (int k = 1; k <= n; ++k) {
+        Hole *h = &holes[n - k]; double d = h->d, gap = k > 1 ? (holes[n - k + 1].x - h->x) * 1e3 : 0, f, f2;
+        finger(k); f = first_mode(q); h->d = 0.9 * d; f2 = first_mode(q); h->d = d;
+        printf("%5d %10.1f %11.1f %10.2f %11.1f %+13.0f cents", k, h->x * 1e3, q->length - h->x * 1e3, d * 1e3, gap, cents(f2, f));
+        if (k > 1 && gap < gap_rng[0] - 0.05) { printf("   closer than the gap allows"); bad = 1; }
+        if (k > 1 && gap > gap_rng[1] + 0.05) { printf("   wider than the gap allows"); bad = 1; }
+        printf("\n");
+    }
+    printf("\n  open   wanted Hz   plays Hz   cents      Pa   2nd resonance\n");
+    for (int k = 0; k <= n; ++k) {
+        finger(k); set_pipe(q, &w);
+        double f = play(pa[k], modes[0], &amp);
+        printf("%6d %11.1f ", k, notes[k]);
+        if (f <= 0) { printf("    silent       - %7.0f", pa[k]); bad = 1; }
+        else { printf("%10.1f %+7.1f %7.0f", f, cents(f, notes[k]), pa[k]); if (fabs(cents(f, notes[k])) > 3) bad = 1; }
+        printf("  %+6.0f cents from the octave%s\n", cents(modes[1], modes[0] * (q->open > 0.5 || k ? 2 : 3)), f > 1.5 * modes[0] ? "   OVERBLOWS" : "");
+    }
+    if (bad) printf("\nnot every note or gap could be met: try other sizes=, gap=, breath= or bore=\n");
+    printf("\nto play it: length=%.2f%s", q->length, n ? " holes=" : "");
+    for (int i = 0; i < n; ++i) printf("%s%.2f:%.2f:%.2f", i ? "," : "", holes[i].x * 1e3, holes[i].d * 1e3, wall);
+    printf("\n");
+    return bad;
+}
+
 int main(int argc, char **argv) {
     Pipe q = { 0, 0, 0, 0, 0, 0, 1, 15, 0, 0.1, 20, 1, 0.6, 0, 0.62, 1, 27, 1, 0 };
     const char *press = "", *rmp = NULL, *wv = NULL;
@@ -343,9 +484,37 @@ int main(int argc, char **argv) {
                     ok = !s[m] || s[m] == ','; nholes++; s += m;
                 }
             }
+            if (!strncmp(argv[i], "tune=", 5)) {
+                ok = 1; nnotes = 0;
+                for (const char *s = e + 1; ok && *s; s += *s == ',') { int m = 0; ok = nnotes < MAXNOTE && parse_note(s, &notes[nnotes], &m) && (!s[m] || s[m] == ','); nnotes++; s += m; }
+            }
+            int c = 0; double two[2];
+            if (!strncmp(argv[i], "holesize=", 9)) ok = parse_list(e + 1, sizes, MAXNOTE, &nsizes);
+            if (!strncmp(argv[i], "breath=", 7) && (ok = parse_list(e + 1, two, 2, &c))) { breath[0] = two[0]; breath[1] = c > 1 ? two[1] : 0; }
+            if (!strncmp(argv[i], "sizes=", 6) && (ok = parse_list(e + 1, two, 2, &c) && c == 2)) { size_rng[0] = two[0]; size_rng[1] = two[1]; }
+            if (!strncmp(argv[i], "gap=", 4) && (ok = parse_list(e + 1, two, 2, &c) && c == 2)) { gap_rng[0] = two[0]; gap_rng[1] = two[1]; }
+            if (!strncmp(argv[i], "wall=", 5)) ok = parse_list(e + 1, &wall, 1, &c);
+            if (!strncmp(argv[i], "a4=", 3)) ok = parse_list(e + 1, &a4, 1, &c);
             if (!strncmp(argv[i], "wav=", 4)) { wv = e + 1; ok = 1; }
         }
         if (!ok) { fprintf(stderr, "cannot read '%s'; see the top of tools/pipe.c\n", argv[i]); return 2; }
+    }
+    int fixed_length = q.length > 0 || !nnotes;
+    if (nnotes) {
+        const char *bad = nholes ? "give either tune or holes" : NULL;
+        for (int i = 0; i < nnotes; ++i) if (notes[i] < 0) notes[i] = a4 * pow(2, (-notes[i] - 1000 - 57) / 12);
+        for (int i = 0; i < nnotes; ++i) if (notes[i] < 60 || notes[i] > 4000 || (i && notes[i] <= notes[i - 1])) bad = "tune needs rising notes between 60 and 4000 Hz";
+        if (nnotes > 1 && !(wall > 0.1 && wall < 100)) bad = "tune needs wall=, the height of the holes";
+        if (nsizes == 1) for (; nsizes < nnotes - 1; ++nsizes) sizes[nsizes] = sizes[0];
+        if (nsizes && nsizes != nnotes - 1) bad = "holesize needs one diameter, or one for each hole";
+        double narrow = q.bore; for (int i = 0; i < nprof; ++i) narrow = i ? fmin(narrow, prof_d[i]) : prof_d[i];
+        if (!nprof && q.foot > 0) narrow = fmin(narrow, q.foot);
+        if (!(size_rng[1] > 0)) { size_rng[0] = 0.25 * narrow; size_rng[1] = fmin(0.7 * narrow, 11); }
+        if (!(size_rng[0] > 0.2 && size_rng[1] >= size_rng[0] && size_rng[1] <= narrow)) bad = "sizes must rise and stay within the bore";
+        for (int i = 0; i < nsizes; ++i) if (!(sizes[i] > 0.2 && sizes[i] <= narrow)) bad = "holesize must stay within the bore";
+        if (!(gap_rng[0] > 0 && gap_rng[1] > gap_rng[0]) || !(breath[0] > 0) || breath[1] < 0) bad = "gap must rise and breath be positive";
+        if (bad) { fprintf(stderr, "%s\n", bad); return 2; }
+        if (!fixed_length && !nprof) q.length = 300;        /* a start; design() finds it */
     }
     if (q.foot <= 0) q.foot = q.bore;
     if (!nprof) { nprof = 2; prof_x[0] = 0; prof_d[0] = q.bore; prof_x[1] = q.length; prof_d[1] = q.foot; }
@@ -371,6 +540,7 @@ int main(int argc, char **argv) {
         L < 40 || L > 2500 ? "length must be 40 .. 2500 mm" : NULL;
     if (err) { fprintf(stderr, "%s\n", err); return 2; }
 
+    if (nnotes) return design(&q, fixed_length);
     Window w; set_pipe(&q, &w);
     if (w.mra <= 0) { fprintf(stderr, "correction is smaller than the window's radiation alone\n"); return 2; }
     double rho = P.gas_rho, f1 = P.target_freq_hz;

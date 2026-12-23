@@ -171,6 +171,16 @@ The bore is a chain of cylinders (2 mm steps in a taper) with exact viscothermal
 - **Not compared with a real pipe with holes.** Played notes with holes are untested against measurements.
 - Not modelled: losses from the flow through small holes, undercutting, pads, and coupling between holes outside the pipe.
 
+### Finding the holes for a scale
+
+```sh
+build/pipe tune=D5,E5,F#5,G5,A5,B5,C#6 bore=13 window=4.5 breadth=8 flue=0.9 ears=1 wall=1.5 breath=150,350
+```
+
+`tune` lists the note with all holes closed, then each note as one more hole opens from the foot up (names or Hz). The search solves the length (unless `length` is given; a `profile` is stretched), then positions, and changes a hole's diameter within `sizes` only where the spacing would leave `gap` (18 to 32 mm by default). It aims at the pitch the engine plays at the breath of each note, `breath=lowest,highest` in Pa. `holesize` fixes the diameters. It prints the dimensions, how much each note drops with a 10 percent smaller hole, how far the second resonance is from the octave, and a line to play the result. Exit status 1 and a message mean that some note or gap could not be met. It takes about 7 seconds for six holes.
+
+For the example every note plays within 0.4 cents when the printed dimensions are entered again, and Openwind gives the same resonances within 1 cent. That checks the arithmetic, not the physics: Verge's real pipe sounds 14 to 23 cents sharper than the tool says. **Cut the pipe a few millimetres long, drill the holes small, and tune by ear.** Each hole is only checked with all holes below it open; no cross-fingerings, thumb hole or second register.
+
 ### Pitch: Verge's organ pipe, nothing fitted
 
 Verge (1995, sections 2.4 and 3.5, doi 10.6100/IR445111) gives a square 20 x 20 mm pipe, 283 mm long, and 11 measured passive resonances. `bore=22.568` is the round bore of equal area.
