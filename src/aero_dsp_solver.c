@@ -811,6 +811,25 @@ static const AeroMaterialSpec AERO_MATERIALS[AERO_MAT_COUNT] = {
     /* 8: GLASS   */ {5450.0f,  2500.0f, 65.0f, 1480.0f, {1.00f, 2.05f, 3.42f, 5.10f}, {0.78f, 0.92f, 0.75f, 0.52f}, 0.42f, 1.00f},
 };
 
+#ifdef AERO_BUILDER
+#define AERO_ECHO_MAX 4096
+/* Desktop only (tools/pipe.c): solve a pipe of given dimensions instead of carving one for a note. */
+typedef struct {
+    float bore_len_m, window_w_m, window_h_m, flue_h_m;   /* labium to foot; cut-up W; breadth H; flue height h */
+    float window_cd;        /* vena-contracta factor of the window, both directions */
+    float jet_speed;        /* convection speed of the jet wave over the jet velocity */
+    float feedback, source; /* direct jet feedback and source distance, 1 = as published */
+    float windway_m;        /* effective length of the windway; 0 = the jet speed does not pulse */
+    AeroPortGeom g;
+    float dp, dp_dc, du, pulse, vh_dc;          /* state: mouth pressure, its mean, jet speed ripple, ripple / U, feedback mean */
+    float tap[AERO_JET_BUF_SIZE];               /* window velocity alone, indexed like the jet buffer */
+    float f_res;                                /* first resonance of bore and window together */
+    int   echo_n, wr;                           /* the bore as seen from the mouth: returning wave = echo * outgoing wave */
+    float echo[AERO_ECHO_MAX], hist[2 * AERO_ECHO_MAX];
+} AeroBuilderPipe;
+static AeroBuilderPipe *aero_builder_pipe;
+#endif
+
 void aero_voice_compute_targets(const AeroParams *p, float fs_os, AeroTargets *out_targets) {
     if (fs_os < 16000.0f) fs_os = 44100.0f * (float)AERO_OS;
     float fs_1x  = fs_os * (1.0f / (float)AERO_OS);
@@ -830,6 +849,9 @@ void aero_voice_compute_targets(const AeroParams *p, float fs_os, AeroTargets *o
     float kh_sc   = (p->kh_gain      > 0.05f) ? clampf_aero(p->kh_gain,      0.35f, 2.50f) : 1.0f;
     float bore_sc = (p->bore_scale   > 0.05f) ? clampf_aero(p->bore_scale,   0.50f, 2.60f) : 1.0f;
     float vc_rat  = (p->vc_ratio     > 0.05f) ? clampf_aero(p->vc_ratio,     0.22f, 0.58f) : 0.45f;
+#ifdef AERO_BUILDER
+    if (aero_builder_pipe) vc_rat = aero_builder_pipe->jet_speed;
+#endif
     float rho     = (p->gas_rho      > 0.05f) ? clampf_aero(p->gas_rho,      0.20f, 2.40f) : AERO_RHO_AIR;
     float temp_c  = clampf_aero(p->air_temp_c, -10.0f, 50.0f);
     float taper   = (p->bore_taper   > 0.05f) ? clampf_aero(p->bore_taper,   0.25f, 2.20f) : 1.0f;
@@ -886,6 +908,15 @@ void aero_voice_compute_targets(const AeroParams *p, float fs_os, AeroTargets *o
             f_res = aero_solve_passive_f1(cav_l, &g, op_open, c_sound, fs_os);
         }
     }
+#ifdef AERO_BUILDER
+    if (aero_builder_pipe) {
+        g        = aero_builder_pipe->g;
+        cav_l    = aero_builder_pipe->bore_len_m;
+        w_mm     = aero_builder_pipe->window_w_m * 1000.0f;
+        ref_w_mm = w_mm;
+        f_res    = aero_builder_pipe->f_res;
+    }
+#endif
     float omega_res = AERO_TWO_PI * f_res;
 
     /* 4. Pre-warped trapezoidal Foster WDF port parameters at active resonance omega_res */
@@ -903,6 +934,9 @@ void aero_voice_compute_targets(const AeroParams *p, float fs_os, AeroTargets *o
      * cut-up ratio W/h and with it the jet gain e^{beta W/h} stay constant across the keyboard. The old 0.7..1.5 mm
      * clamp froze h on low notes while W kept growing, and they overblew. */
     float h_slit = flue_sc * clampf_aero(0.135f * g.b_w0, 0.00035f, 0.00480f);
+#ifdef AERO_BUILDER
+    if (aero_builder_pipe) { h_slit = aero_builder_pipe->flue_h_m; b_jet = aero_builder_pipe->window_h_m; }
+#endif
     float s_j    = b_jet * h_slit;
     if (s_j > 0.42f * g.s_w) s_j = 0.42f * g.s_w;
 
@@ -933,6 +967,9 @@ void aero_voice_compute_targets(const AeroParams *p, float fs_os, AeroTargets *o
 
     float cd_out     = 0.92f - 0.14f * loss;
     float cd_in      = 1.18f - 0.14f * loss;
+#ifdef AERO_BUILDER
+    if (aero_builder_pipe) cd_out = cd_in = aero_builder_pipe->window_cd;
+#endif
     float k_vort_w   = vort_sc * (rho / (2.0f * cd_out * cd_out * g.s_w * g.s_w));
     float k_vort_win = vort_sc * (rho / (2.0f * cd_in  * cd_in  * g.s_w * g.s_w));
 

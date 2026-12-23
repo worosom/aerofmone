@@ -38,6 +38,15 @@
 #endif
 
 /*
+ * Bickley half-width of the jet over the flue height, b / h. Matching the jet's momentum to the flue exit gives 2/5 for
+ * a developed (parabolic) exit profile and 3/4 for the flat profile of a short windway (Verge 1995, section 4.2.5).
+ * The instrument is voiced at 2/5; tools/pipe.c uses 3/4, which fits measured pipes better (docs/05).
+ */
+#ifndef AERO_JET_HALFWIDTH
+#define AERO_JET_HALFWIDTH 0.4f
+#endif
+
+/*
  * Saturation of the jet wave. e^{beta W/h} is linear theory: the deflection it predicts at the labium is unbounded
  * (11 half-widths on BOTTLE, 20+ on any pipe while the breath falls and the bore still rings), and tanh() of such
  * a wave is a square wave whose d/dt, the jet-drive source, is a train of 4-sample spikes with a flat spectrum. A
@@ -309,6 +318,17 @@ static AERO_NOINLINE void aero_run_bore_sub(AeroVoice * __restrict v,
         disp_rev_lp2 += sc->disp_c2 * (p_rev_s1 - disp_rev_lp2) + denorm;
         float p_0_in   = sc->disp_1mg2 * p_rev_s1 + sc->disp_g2 * disp_rev_lp2;
 
+#ifdef AERO_BUILDER
+        /* The bore of the forward mode, with its holes, replaces the four sections: they run on, unheard. */
+        if (aero_builder_pipe) {
+            AeroBuilderPipe *bp = aero_builder_pipe;
+            const float *h = bp->hist + bp->wr;          /* h[0] = the last outgoing sample, h[1] the one before */
+            float a[8] = { 0 };
+            for (int k = 0; k < bp->echo_n; k += 8) for (int j = 0; j < 8; ++j) a[j] += bp->echo[k + j] * h[k + j];
+            p_0_in = a[0] + a[1] + a[2] + a[3] + a[4] + a[5] + a[6] + a[7];
+        }
+#endif
+
         /* 2. Port 2 (x = L): 3-Port Shunt Tonehole Tee + Foster WDF (fast-pathed when closed) */
         float p_L_out  = p_L_in;
         float p_rad_op = 0.0f;
@@ -396,6 +416,18 @@ static AERO_NOINLINE void aero_run_bore_sub(AeroVoice * __restrict v,
             /* Jet drive (Verge 1997; Auvray et al. 2012 eq. 14): dp = (rho delta_d b U_B / W) d/dt tanh((eta - y0)/b).
              * p_drive carries that coefficient times fs, so the backward difference is the time derivative. */
             p_on += sc->d_p_onset;
+#ifdef AERO_BUILDER
+            /* The mouth pressure makes the jet velocity pulse: rho l du/dt = -p - rho U u (Ernoult 2016, eq. 5.3). */
+            if (aero_builder_pipe && aero_builder_pipe->windway_m > 0) {
+                AeroBuilderPipe *bp = aero_builder_pipe;
+                float u_j = (v->v_j_state > 1.0f) ? v->v_j_state : 1.0f, rho = v->targets.gas_rho;
+                float share = 1.0f - bp->g.m_in_w / (bp->g.m_in_w + bp->g.m_rad_w);
+                bp->dp_dc += 0.0007f * (bp->dp - bp->dp_dc);
+                bp->du    -= (share * (bp->dp - bp->dp_dc) / rho + u_j * bp->du) / (bp->windway_m * v->fs);
+                bp->pulse  = clampf_fast(bp->du / u_j, -0.6f, 0.6f);
+                split_th  *= 1.0f + bp->pulse;
+            }
+#endif
             float p_coherent = p_drive * (split_th - split_prev) + p_on * (1.0f + split_th);
             split_prev = split_th;
             q_jet_sum += sc->q_jet_scale * split_th;
@@ -465,6 +497,21 @@ static AERO_NOINLINE void aero_run_bore_sub(AeroVoice * __restrict v,
         dc_prev_x = v_w;
         dc_prev_y = v_w_ac;
         jet_wr = (jet_wr + 1u) & AERO_JET_BUF_MASK;
+#ifdef AERO_BUILDER
+        /* Direct feedback: the source also moves the air at the flue exit at once, by dp / (2 j w rho W) (Verge 1994;
+         * Ernoult 2016, eq. 2.27 and 7.7) = delta_d b U split / (2 W^2). Its mean only shifts the edge and is left out. */
+        if (aero_builder_pipe) {
+            AeroBuilderPipe *bp = aero_builder_pipe;
+            float hw = v->sm_h_slit / v->sm_window_m;
+            float vh = bp->feedback * bp->source * 0.63661977f * sqrtf(2.0f * hw) * AERO_JET_HALFWIDTH * hw * v->v_j_state * split_prev;
+            bp->tap[jet_wr] = v_w_ac;
+            bp->dp     = p_j0;
+            bp->wr     = (bp->wr + AERO_ECHO_MAX - 1) % AERO_ECHO_MAX;
+            bp->hist[bp->wr] = bp->hist[bp->wr + AERO_ECHO_MAX] = p_0_out;
+            bp->vh_dc += 0.0007f * (vh - bp->vh_dc);
+            v_w_ac     = (v_w_ac + vh - bp->vh_dc) / (1.0f + bp->pulse);
+        }
+#endif
         v->jet_buf[jet_wr] = v_w_ac;
 
         float p_bore = p_j0 * bore_sc + 0.35f * free_wind;
@@ -987,6 +1034,9 @@ void aero_voice_process_block_stereo_f32(AeroVoice * __restrict v,
         last_h_eff = h_eff;
 
         float dp_flue = dP - back_p_gain * clampf_fast(v->mouth_p_state, -0.75f * dP, 0.85f * dP);
+#ifdef AERO_BUILDER
+        if (aero_builder_pipe && aero_builder_pipe->windway_m > 0) dp_flue = dP;     /* the pulsing jet covers it */
+#endif
         if (dp_flue < 0.0f) dp_flue = 0.0f;
         const float prev_vj = v->v_j_state;
         if (dP > 0.015f || prev_vj > 0.02f) {
@@ -1044,10 +1094,17 @@ void aero_voice_process_block_stereo_f32(AeroVoice * __restrict v,
             v->jet_amp2 += sat_a * (2.0f * v->jet_msq - v->jet_amp2);
             float a_rel  = kh_lin * b_rel * (1.0f / AERO_JET_SAT);
             sc.kh_eta_gain = kh_lin / aero_sqrtf_nr(1.0f + a_rel * a_rel * v->jet_amp2);
+#ifdef AERO_BUILDER
+            sc.kh_eta_gain *= 0.4f / AERO_JET_HALFWIDTH;   /* deflection and offset in half-widths of the wider jet */
+            sc.y0_eff      *= 0.4f / AERO_JET_HALFWIDTH;
+#endif
 
             /* Source coefficient rho delta_d b U_B / W, delta_d = (4/pi) sqrt(2 h W) (Verge), b = 2h/5; x fs. */
             float delta_d = 1.27323954f * aero_sqrtf_nr(2.0f * h_eff * w_eff);
-            float k_jd    = rho_gas * delta_d * (0.4f * h_eff) / w_eff * fs_os;
+            float k_jd    = rho_gas * delta_d * (AERO_JET_HALFWIDTH * h_eff) / w_eff * fs_os;
+#ifdef AERO_BUILDER
+            if (aero_builder_pipe) k_jd *= aero_builder_pipe->source;
+#endif
             float pd_new  = k_jd * v_j;      /* ramped from the last sub-block's end value: k_jd moves in a glide too */
             sc.p_drive    = v->jet_pdrive_prev;
             sc.d_p_drive  = (pd_new - v->jet_pdrive_prev) * inv_fsub;
